@@ -18,6 +18,11 @@ export const categories = [
   ['torch', 'Torch light chargers', 'torch', 'For rechargeable torches and search lights.']
 ].map(([id, name, art, text], sort) => ({ id, name, art, text, img: '', sort, hidden: false }));
 
+// Photos live in src/photos and are copied to docs/photos by the build. Text for single products goes here too.
+const shots = n => [1, 2, 3, 4].map(i => `https://alira26-crypto.github.io/geo-corner/photos/${n}-${i}.jpg`);
+const more = {
+  'adapter-12v-3-5a-110v-input': { imgs: shots('adapter-12v-3-5a'), desc: 'Output 12V 3.5A, 42W. The label says input 100 to 127V, so do not plug it straight into 220V mains. Use it with a 220V to 110V step-down converter. Ask us if you need help choosing one.' }
+};
 const list = [
   // id, name, cat, art, volts, amps, watts, pin, fits, featured
   ['laptop-19v-3-42a', 'Laptop charger 19V 3.42A', 'laptop', 'brick', 19, 3.42, 65, '5.5 x 2.5 mm round', 'Many Acer, Asus and Toshiba laptops', 1],
@@ -30,6 +35,7 @@ const list = [
   ['laptop-19v-2-37a', 'Laptop charger 19V 2.37A', 'laptop', 'brick', 19, 2.37, 45, '4.0 x 1.35 mm round', 'Many slim Asus laptops', 0],
   ['adapter-12v-1a', 'Router adapter 12V 1A', 'internet', 'wall', 12, 1, 12, '5.5 x 2.1 mm round', 'Routers, fibre boxes and ONTs marked 12V', 1],
   ['adapter-12v-2a', 'Router adapter 12V 2A', 'internet', 'wall', 12, 2, 24, '5.5 x 2.1 mm round', 'Larger routers and cameras marked 12V', 1],
+  ['adapter-12v-3-5a-110v-input', 'Router adapter 12V 3.5A, 110V input', 'internet', 'wall', 12, 3.5, 42, 'Round pin, US 2-pin wall plug', 'Routers and fibre boxes marked 12V, up to 3.5A. Input 100 to 127V only', 1],
   ['adapter-9v-1a', 'Router adapter 9V 1A', 'internet', 'wall', 9, 1, 9, '5.5 x 2.1 mm round', 'Routers and modems marked 9V', 0],
   ['adapter-5v-2a', 'Adapter 5V 2A', 'internet', 'wall', 5, 2, 10, '5.5 x 2.1 mm round', 'TV boxes, switches and devices marked 5V', 0],
   ['supply-12v-5a', 'LED power supply 12V 5A', 'lights', 'smps', 12, 5, 60, 'Screw terminals', '12V LED strips up to 60W', 1],
@@ -45,4 +51,4 @@ const list = [
   ['torch-4-2v', 'Torch charger 4.2V 1A', 'torch', 'torch', 4.2, 1, null, '3.5 x 1.35 mm round', 'Torches with one lithium cell', 1],
   ['torch-6v', 'Torch charger 6V 0.5A', 'torch', 'torch', 6, 0.5, null, '3.5 x 1.35 mm round', 'Search lights with a 6V battery', 0]
 ];
-export const products = list.map(([id, name, cat, art, v, a, w, pin, fits, featured], i) => ({ id, name, cat, art, v, a, w, pin, fits, desc: '', sku: '', price: null, disc: 0, discType: 'percent', cost: null, stock: null, featured: !!featured, hidden: false, imgs: [], at: 1798550000000 - i * 1000 }));
+export const products = list.map(([id, name, cat, art, v, a, w, pin, fits, featured], i) => ({ id, name, cat, art, v, a, w, pin, fits, desc: '', sku: '', price: null, disc: 0, discType: 'percent', cost: null, stock: null, featured: !!featured, hidden: false, imgs: [], at: 1798550000000 - i * 1000, ...more[id] }));
