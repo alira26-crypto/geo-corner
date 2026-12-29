@@ -1,0 +1,176 @@
+const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
+Object.assign(ME, { cart: box.get('cart', []), saved: box.get('saved', []), mine: box.get('mine', []), draft: box.get('draft', {}), live: LIVE, now: Date.now() });
+BASE = window.ROOT || '/'; ORIGIN = location.origin;
+for (const c of SEED.categories) KNOWN['c-' + c.id] = 1; for (const p of SEED.products) KNOWN['p-' + p.id] = 1;
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+/* ---------- messages ---------- */
+function toast(m, bad, undo) {
+  const t = $('#toast'); t.setAttribute('role', bad ? 'alert' : 'status');
+  t.innerHTML = `${ic(bad ? 'warn' : 'ok')}<span>${h(m)}</span>${undo ? `<button class="lk" id="undo">${h(undo[0])}</button>` : ''}<button class="ib" aria-label="Close message">${ic('x')}</button>`;
+  t.className = 'on' + (bad ? ' bad' : ''); const off = () => { t.className = ''; };
+  $('.ib', t).onclick = off; if (undo) $('#undo').onclick = () => { off(); undo[1](); };
+  clearTimeout(toast.t); toast.t = setTimeout(off, bad ? 7000 : undo ? 6000 : 3500);
+}
+function ask(title, text, yes, no = 'Cancel') {
+  const from = document.activeElement;
+  return new Promise(done => {
+    const b = document.createElement('div'); b.className = 'pop';
+    b.innerHTML = `<div class="shade"></div><div class="popbox" role="alertdialog" aria-modal="true" aria-labelledby="pt" aria-describedby="pd"><h2 id="pt">${h(title)}</h2><p id="pd">${h(text)}</p><div class="row"><button class="btn" data-y="1">${h(yes)}</button><button class="btn line">${h(no)}</button></div></div>`;
+    const end = v => { b.remove(); from?.isConnected && from.focus(); done(v); }, B = $$('button', b);
+    document.body.append(b); B.forEach(x => x.onclick = () => end(!!x.dataset.y)); $('.shade', b).onclick = () => end(false); B[1].focus();
+    b.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') end(false); if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === B[0] ? B[1] : B[0]).focus(); } };
+  });
+}
+function mark(el, msg) { // a mistake is explained under its own box
+  if (!el?.id) return; let p = document.getElementById(el.id + '-err');
+  if (!msg) { p?.remove(); el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); return; }
+  if (!p) { p = document.createElement('span'); p.className = 'err'; p.id = el.id + '-err'; el.after(p); }
+  p.textContent = msg; el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', p.id);
+}
+const oops = e => {
+  if (!e?.user) console.error(e);
+  const el = e?.field && $$('form').map(f => f.elements[e.field]).find(x => x?.id && x.offsetParent);
+  if (el) { mark(el, e.message); el.focus(); return; }
+  toast(e?.user ? e.message : 'Something went wrong on our side. Please try again.', true);
+};
+const letters = v => (v.match(/\p{L}/gu) || []).length;
+const phoneRule = v => /^(0092|92|0)?3\d{9}$/.test(v.replace(/[\s()+-]/g, '')) ? '' : v.trim() ? 'Please enter a mobile number like 0300 1234567.' : 'Please enter your mobile number.';
+const noRule = v => /[a-z0-9]{4,}/i.test(v.replace(/^\s*gc[\s-]*/i, '')) ? '' : 'Please enter the number from your order, such as GC-1001.';
+const RULES = {
+  order: { name: v => letters(v) < 3 ? 'Please enter your full name.' : '', phone: phoneRule, city: v => letters(v) < 3 ? 'Please enter your city.' : '', address: v => !v.trim() ? 'Please enter your full address.' : v.trim().length < 10 ? 'Please enter the full address: house, street and area.' : '' },
+  track: { no: noRule, phone: phoneRule }, message: { phone: phoneRule, text: v => v.trim().length < 3 ? 'Please write your message.' : '' }, review: { text: v => v.trim().length < 3 ? 'Please write a few words.' : '' }
+};
+const ruleOf = el => RULES[el.form?.dataset.f]?.[el.name];
+function check(fm) { let first; for (const k in RULES[fm.dataset.f] || {}) { const el = fm.elements[k]; if (!el?.id) continue; const m = RULES[fm.dataset.f][k](el.value, fm); mark(el, m); if (m) first ??= el; } if (first) { first.focus(); first.scrollIntoView({ block: 'center' }); } return !first; }
+document.addEventListener('focusout', e => { const r = ruleOf(e.target); if (r && e.target.value) mark(e.target, r(e.target.value, e.target.form)); });
+document.addEventListener('input', e => { const el = e.target; if (el.getAttribute?.('aria-invalid') === 'true') { const r = ruleOf(el); mark(el, r ? r(el.value, el.form) : ''); } });
+
+/* ---------- pages ---------- */
+const route = () => { const q = new URLSearchParams(location.search).get('id'), [a, b] = decodeURIComponent(location.pathname).slice(BASE.length).split('/').filter(Boolean); return !a || a === 'index.html' ? 'home' : (a === 'p' || a === 'c') ? (b || q ? `${a}-${b || q}` : 'shop') : a; };
+const spots = {}; let last, moved = false;
+function go(r, extra = '') { spots[last] = scrollY; moved = true; history.pushState(null, '', u(r) + extra); draw(); }
+const count = (ev, d) => { try { window.gtag?.('event', { ViewContent: 'view_item', AddToCart: 'add_to_cart', Purchase: 'purchase' }[ev], { currency: 'PKR', ...d }); window.fbq?.('track', ev, { currency: 'PKR', ...d }); } catch {} };
+function draw() {
+  const r = route(), no = new URLSearchParams(location.search).get('no');
+  if (r === 'admin') return openAdmin();
+  if (r.startsWith('p-') && cur.id !== r.slice(2)) { cur = { ...cur, id: r.slice(2), qty: 1 }; if (P(cur.id)) count('ViewContent', { content_ids: [cur.id], content_type: 'product' }); }
+  if (last !== r && !moved && !r.startsWith('c-') && r !== 'shop') f = { ...F0 };
+  document.body.className = ''; $('#app').innerHTML = header(r) + `<main id="main" tabindex="-1">${viewOf(r, no)}</main>` + footer();
+  document.title = titleOf(r);
+  if (last !== r) { shut(); if (last !== undefined) { scrollTo(0, moved ? 0 : spots[r] || 0); if (moved) $('#main').focus({ preventScroll: true }); } moved = false; }
+  last = r;
+}
+// Redraw without losing the reader's place
+const keep = () => { const y = scrollY, n = $('nav .wrap')?.scrollLeft, a = document.activeElement?.id, el = () => a && document.getElementById(a), at = el()?.selectionStart; draw(); scrollTo(0, y); if ($('nav .wrap')) $('nav .wrap').scrollLeft = n; const x = el(); if (x) { x.focus({ preventScroll: true }); try { x.setSelectionRange(at, at); } catch {} } };
+function openAdmin() { if (window.Admin) return Admin.open(); const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = BASE + 'static/admin.css?' + window.V_; const s = document.createElement('script'); s.src = BASE + 'static/admin.js?' + window.V_; s.onload = () => Admin.open(); s.onerror = () => toast('The admin did not load. Please refresh the page.', true); document.head.append(c, s); }
+
+/* ---------- cart ---------- */
+const cartSave = () => { box.set('cart', ME.cart); ME.coupon = null; const n = ME.cart.reduce((a, i) => a + i.qty, 0), b = $('#cn'); if (b) { b.textContent = n; b.hidden = !n; b.parentElement.setAttribute('aria-label', 'Cart, ' + many(n, 'item')); } };
+function add(id, qty) {
+  const p = P(id), e = ME.cart.find(x => x.id === id), had = e?.qty || 0;
+  if (p.stock != null && had + qty > p.stock) return toast(had ? `You already have ${had} in your cart, and we have ${p.stock} in stock.` : `We have only ${p.stock} of these in stock.`, true), false;
+  if (had + qty > 500) return toast('For more than 500 pieces, please message us on WhatsApp.', true), false;
+  e ? e.qty += qty : ME.cart.push({ id, qty }); cartSave(); count('AddToCart', { content_ids: [id], content_type: 'product', value: (priceOf(p)[0] || 0) * qty }); return true;
+}
+let back;
+function openLayer(html, cls = '') { back = document.activeElement; $('#layer').innerHTML = `<div class="shade" data-a="shut"></div><div class="sheet ${cls}" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`; document.body.classList.add('lock'); $('.sheet').focus(); }
+function shut() { if (!$('#layer').innerHTML) return; $('#layer').innerHTML = ''; document.body.classList.remove('lock'); back?.isConnected && back.focus(); }
+const sheetTop = t => `<div class="sh"><h2>${t}</h2><button class="ib" data-a="shut" aria-label="Close">${ic('x')}</button></div>`;
+function drawCart() {
+  const l = cartLines(), t = totalUp({ items: l });
+  const body = sheetTop('Your cart') + (l.length ? `<ul class="lines">${l.map((i, n) => rowOf(i, `<div class="qty"><button data-a="cq" data-i="${n}" data-by="-1" aria-label="One less ${h(i.name)}">${ic('minus')}</button><output>${i.qty}</output><button data-a="cq" data-i="${n}" data-by="1" aria-label="One more ${h(i.name)}">${ic('plus')}</button><button class="lk" data-a="cq" data-i="${n}" data-by="0">Remove</button></div>`)).join('')}</ul><div class="sf"><p><span>Total</span><b>${t.open ? (t.sub ? rs(t.sub) + ' plus items we price by phone' : 'We confirm the price by phone') : rs(t.sub)}</b></p><a class="btn" href="${u('checkout')}">Checkout</a></div>` : `<div class="none"><p>Nothing here yet.</p><a class="btn" href="${u('shop')}">See all chargers</a></div>`);
+  const s = $('.sheet.cart'); s ? s.innerHTML = body : openLayer(body, 'cart');
+}
+
+const A = {
+  shut, cart: drawCart, skip() { $('#main').focus(); },
+  quick(b) { if (add(b.dataset.id, 1)) drawCart(); }, add() { if (add(cur.id, cur.qty)) drawCart(); }, now() { if (ME.cart.some(x => x.id === cur.id) || add(cur.id, cur.qty)) go('checkout'); },
+  q(b) { const p = P(cur.id), n = cur.qty + +b.dataset.by; if (n < 1) return; if (p.stock != null && n > p.stock) return toast(`We have only ${p.stock} of these in stock.`, true); cur.qty = Math.min(500, n); $('#qty').textContent = cur.qty; },
+  cq(b) {
+    const i = ME.cart[b.dataset.i], by = +b.dataset.by, redo = () => { cartSave(); if ($('.sheet.cart')) drawCart(); if (route() === 'checkout') keep(); };
+    if (by > 0) { add(i.id, 1); return redo(); }
+    if (by < 0 && i.qty > 1) { i.qty--; return redo(); }
+    const at = +b.dataset.i; ME.cart.splice(at, 1); redo(); toast(`${P(i.id).name} is removed.`, false, ['Undo', () => { ME.cart.splice(at, 0, i); redo(); }]);
+  },
+  save(b) { const id = b.dataset.id, on = !ME.saved.includes(id); ME.saved = on ? [id, ...ME.saved] : ME.saved.filter(x => x !== id); box.set('saved', ME.saved); if (route() === 'saved') return keep(); $$(`.heart[data-id="${CSS.escape(id)}"]`).forEach(x => { x.setAttribute('aria-pressed', on); x.setAttribute('aria-label', (on ? 'Remove ' : 'Save ') + P(id).name); }); },
+  clear() { f = { ...F0 }; route() === 'shop' || route().startsWith('c-') ? keep() : go('shop'); },
+  thumb(b) { $('#main-pic').innerHTML = `<img src="${h(P(cur.id).imgs[b.dataset.i])}" alt="${h(P(cur.id).name)}">`; },
+  async copy(b) { try { await navigator.clipboard.writeText(b.dataset.t); toast('Copied.'); } catch { toast('Copying did not work. Please hold the number to select it.', true); } },
+  share() { return A.copy({ dataset: { t: ORIGIN + u('p-' + cur.id) } }); },
+  async code(b) { const c = $('#o-code').value.trim(); if (!c) { ME.coupon = null; return $('#sum').innerHTML = summary(); } b.disabled = true; try { ME.coupon = await api('coupon', { code: c, items: ME.cart }); $('#sum').innerHTML = summary(); } catch (e) { ME.coupon = null; b.disabled = false; oops(e); } },
+  async mine(b) { await lookup(b.dataset.no, b.dataset.ph, b); },
+  review(b) { openLayer(sheetTop('Write a review') + `<form data-f="review" class="form" novalidate data-no="${h(b.dataset.no)}" data-ph="${h(b.dataset.ph)}" data-id="${h(b.dataset.id)}"><p>${h(P(b.dataset.id).name)}</p><fieldset><legend>Your stars</legend><div class="rate5">${[5, 4, 3, 2, 1].map(i => `<input type="radio" name="stars" id="st${i}" value="${i}"><label for="st${i}" aria-label="${i} ${i === 1 ? 'star' : 'stars'}">${ic('star')}</label>`).join('')}</div></fieldset><label for="v-text">Your review<textarea id="v-text" name="text" rows="4" maxlength="800"></textarea></label><p class="mut">We show your first name only.</p><button class="btn">Send review</button></form>`); }
+};
+async function lookup(no, phone, b) {
+  b.disabled = true;
+  try { const o = await api('track', { no, phone }); remember(o); $('#found').innerHTML = orderView(o); $('#found').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' }); }
+  catch (e) {
+    $('#found').innerHTML = '';
+    if (!LIVE && e.code === 'none') $('#found').innerHTML = `<div class="panel"><h2>Ask us about ${h(String(no).toUpperCase())}</h2><p>This order was not made on this device, so we cannot show it here. Send us the number and we will tell you where it is.</p>${waLink(`Hello Geo Corner, where is my order ${no}? My mobile number is ${phone}.`, 'Ask on WhatsApp')}</div>`; else oops(e);
+  }
+  b.disabled = false;
+}
+const remember = o => { ME.mine = [[o.id, o.phone], ...ME.mine.filter(m => m[0] !== o.id)].slice(0, 12); box.set('mine', ME.mine); };
+const F = {
+  find(d, fm) { f = { ...F0, q: d.q.trim() }; if (!f.q) return $('input', fm).focus(); go('shop'); },
+  match(d) { const v = +d.v; if (!v) return $('#m-v').focus(); f = { ...F0, v: String(v), a: +d.a ? String(+d.a) : '' }; go('c-' + d.cat); },
+  async order(d) {
+    const b = $('#place'), was = b.innerHTML; b.disabled = true; b.textContent = LIVE ? 'Placing your order' : 'Opening WhatsApp';
+    const key = box.get('key') || Math.random().toString(36).slice(2) + Date.now().toString(36); box.set('key', key);
+    try {
+      const o = cur.order = await api('order', { ...d, coupon: ME.coupon?.code, items: ME.cart, key });
+      if (!LIVE) { const a = document.createElement('a'); a.href = wa(orderText(o)); a.target = '_blank'; a.rel = 'noopener'; a.click(); }
+      ME.cart = []; cartSave(); box.set('key', null); ME.draft = { ...d, note: '' }; box.set('draft', ME.draft); remember(o);
+      count('Purchase', { value: o.total, transaction_id: o.id, content_ids: o.items.map(i => i.id), content_type: 'product' }); go('done'); load();
+    } catch (e) { b.disabled = false; b.innerHTML = was; oops(e); }
+  },
+  track(d, fm) { if (route() !== 'track') { go('track'); $('#t-no').value = d.no; $('#t-phone').value = d.phone; fm = $('[data-f=track]'); } return lookup(d.no, d.phone, $('.btn', fm)); },
+  async message(d, fm) { const b = $('.btn', fm); b.disabled = true; try { await api('message', d); fm.reset(); toast('We have your message and will reply soon.'); } catch (e) { oops(e); } b.disabled = false; },
+  async review(d, fm) { if (!d.stars) return toast('Please choose 1 to 5 stars.', true); const b = $('.btn', fm); b.disabled = true; try { await api('review', { ...d, no: fm.dataset.no, phone: fm.dataset.ph, product: fm.dataset.id }); shut(); toast('Thank you. Your review shows here once we have read it.'); } catch (e) { b.disabled = false; oops(e); } }
+};
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]');
+  if (b) { const fn = A[b.dataset.a] || window.Admin?.act[b.dataset.a]; if (fn) { e.preventDefault(); Promise.resolve().then(() => fn(b)).catch(oops); } return; }
+  const a = e.target.closest('a[href]'); if (!a || a.target || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+  const x = new URL(a.href); if (x.origin !== location.origin || !x.pathname.startsWith(BASE) || /\.\w+$/.test(x.pathname)) return;
+  e.preventDefault(); f = { ...F0 }; spots[last] = scrollY; moved = true; history.pushState(null, '', x.pathname + x.search); draw();
+});
+document.addEventListener('submit', e => { e.preventDefault(); const fm = e.target; if (!check(fm)) return; const fn = F[fm.dataset.f] || window.Admin?.forms[fm.dataset.f]; if (fn) Promise.resolve().then(() => fn(Object.fromEntries(new FormData(fm)), fm)).catch(oops); });
+document.addEventListener('input', e => {
+  const fm = e.target.form;
+  if (fm?.dataset.f === 'match') { const n = e.target.name; if (n !== 'cat') e.target.value = e.target.value.replace(',', '.').replace(/[^\d.]/g, ''); mt[n] = e.target.value;
+    if (n === 'cat') { const p = S.products.find(p => p.cat === mt.cat && p.featured) || S.products.find(p => p.cat === mt.cat); mt.v = p?.v ?? ''; mt.a = p?.a ?? ''; $('#m-v').value = mt.v; $('#m-a').value = mt.a; }
+    const r = finderResult(); $('#mled').className = 'led ' + r.on; $('#mres').innerHTML = r.html; }
+  if (fm?.dataset.f === 'order' && e.target.name !== 'coupon') { ME.draft = { ...ME.draft, ...Object.fromEntries(new FormData(fm)) }; box.set('draft', ME.draft); }
+});
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.name === 'way' && t.form?.dataset.f === 'order') { keep(); $(`[name=way][value=${t.value}]`).focus(); }
+  if (t.dataset?.f0) { f[t.dataset.f0] = t.value.replace(',', '.').trim(); if (t.dataset.f0 === 'a' && !(+f.a > 0)) f.a = ''; keep(); }
+  if (t.id === 'rc' && t.files[0]) { t.disabled = true; try { await api('receipt', { no: t.dataset.no, phone: t.dataset.ph, img: await shrink(t.files[0], 1400, 'image/jpeg') }); t.closest('label').outerHTML = '<p class="good">We have your screenshot.</p>'; toast('We have your screenshot and will confirm your payment.'); } catch (x) { t.disabled = false; t.value = ''; oops(x); } }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') shut();
+  if (e.key === 'Tab' && $('.sheet')) { const l = $$('.sheet a,.sheet button,.sheet input,.sheet select,.sheet textarea').filter(x => x.offsetParent), a = document.activeElement; if (e.shiftKey ? a === l[0] || a === $('.sheet') : a === l.at(-1)) { e.preventDefault(); l.at(e.shiftKey ? -1 : 0)?.focus(); } }
+});
+addEventListener('popstate', draw); try { history.scrollRestoration = 'manual'; } catch {}
+setInterval(() => { ME.now = Date.now(); const o = openNow(); $$('.now').forEach(x => x.innerHTML = nowTag(o)); }, 60000);
+
+function pixels() {
+  const { gaId, pixelId } = S.settings; if (pixels.done || route() === 'admin') return; pixels.done = !!(gaId || pixelId);
+  const add = s => { const e = document.createElement('script'); e.async = true; e.src = s; document.head.append(e); };
+  if (gaId) { window.dataLayer = []; window.gtag = function () { dataLayer.push(arguments); }; gtag('js', new Date()); gtag('config', gaId); add('https://www.googletagmanager.com/gtag/js?id=' + gaId); }
+  if (pixelId) { const q = window.fbq = function () { q.callMethod ? q.callMethod.apply(q, arguments) : q.queue.push(arguments); }; q.push = q; q.loaded = true; q.version = '2.0'; q.queue = []; add('https://connect.facebook.net/en_US/fbevents.js'); fbq('init', pixelId); fbq('track', 'PageView'); }
+}
+// Paint from what the page already carries, then take the newest prices and stock.
+async function load() {
+  const x = await api('shop'); if (LIVE && !x.categories.length) return; // joined but not started yet
+  if (LIVE) box.set('shop', x);
+  const same = JSON.stringify(x) === JSON.stringify(S); S = x; pixels(); if (!same && route() !== 'admin' && !$('.sheet') && !(document.activeElement?.form?.dataset.f === 'order')) keep();
+}
+S = LIVE ? box.get('shop') || local({ op: 'shop' }) : local({ op: 'shop' });
+S.settings.hasCodes = !LIVE && deviceDb.list('coupons').length > 0;
+if (!LIVE && ['settings', 'categories', 'products', 'coupons'].some(k => Object.keys(deviceDb.own(k)).length)) ME.note = `<p class="note">You changed the shop on this device. Customers do not see it yet. <a href="${u('admin')}">Open admin</a></p>`;
+ME.cart = ME.cart.filter(i => P(i.id) && i.qty > 0); draw(); pixels(); if (LIVE) load().catch(() => {});

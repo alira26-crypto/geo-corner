@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://alira26-crypto.github.io/geo-corner/sitemap.xml

@@ -1,0 +1,28 @@
+# Geo Corner
+
+## [Open the website](https://alira26-crypto.github.io/geo-corner/)
+
+Online store for Geo Corner: power supplies and chargers, Al-Khalil Centre, 16 Hall Road, Lahore. The admin is at [/admin/](https://alira26-crypto.github.io/geo-corner/admin/).
+
+## How it runs
+- GitHub Pages serves `docs/`. There is no server to pay for.
+- Until a Google Sheet is joined, an order opens in WhatsApp with all its details, and the admin holds changes on one device only.
+- After a Sheet is joined, orders, tracking, prices, stock, payments, reviews and settings are shared by every device, and each order sends the owner an email. The steps are in admin, Connect. The code to paste is `backend/Code.gs`.
+- The link of the joined Sheet goes in `docs/config.js`. It is not a secret: the admin password is checked inside the Sheet's script.
+
+## Change something
+Edit `src/`, then run `node build.mjs` (it keeps `docs/config.js` and `docs/icons/`). For an own domain: `SITE=https://geocorner.pk node build.mjs`, and add the domain in GitHub, Settings, Pages.
+
+| File | What it holds |
+|---|---|
+| `src/shop-data.mjs` | starting products, categories and settings |
+| `src/core.js` | all rules for orders, prices, stock and tracking |
+| `src/sheet.gs` | the Google Sheet side: storage, sign in, photos, email |
+| `src/views.js`, `src/shop.js`, `src/style.css` | the shop |
+| `src/admin.js`, `src/admin.css` | the admin |
+| `src/draw.js` | product drawings, used until a photo is added |
+
+## Tests
+`node --test tests/*.mjs`
+
+Never put customer records, backups or passwords in this repository. It is public.
