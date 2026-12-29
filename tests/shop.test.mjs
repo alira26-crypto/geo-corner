@@ -1,7 +1,7 @@
 // node --test tests/*.mjs      Runs the shop rules, and the real backend/Code.gs against stand-ins for Google's services.
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import vm from 'node:vm'; import crypto from 'node:crypto';
 import * as seed from '../src/shop-data.mjs';
-const SEED = JSON.parse(JSON.stringify({ settings: seed.settings, categories: seed.categories, products: seed.products, slides: seed.slides, ends: seed.ends, faults: seed.faults, faqs: seed.faqs }));
+const SEED = JSON.parse(JSON.stringify({ settings: seed.settings, categories: seed.categories, products: seed.products, slides: seed.slides, ends: seed.ends, faults: seed.faults, faqs: seed.faqs, rails: seed.rails }));
 function google() {
   const props = {}, cache = {}, mail = [], files = [], sheets = {};
   const sheet = name => sheets[name] ??= { name, g: [], getLastRow() { return this.g.length; }, setFrozenRows() {}, hideColumns() {}, setColumnWidth() {}, deleteRow(n) { this.g.splice(n - 1, 1); },
@@ -96,4 +96,13 @@ test('front page parts: owner changes them, bad ones are refused', () => {
   g.a('save', { kind: 'settings', data: { sections: [{ id: 'calc', on: true, title: 'My tools' }, { id: 'calc', on: false }, { id: 'evil', on: true }, { id: 'spot', on: false }], ledWatts: '5, 10', ledSpare: 30, checks: [['A', 'B'], ['', 'x']] } });
   const s = g.ok('shop').settings; assert.deepEqual(s.sections.map(x => x.id), ['calc', 'spot']); assert.deepEqual(s.ledWatts, [5, 10]); assert.equal(s.ledSpare, 30); assert.deepEqual(s.checks, [['A', 'B']]); assert.equal(s.phone, SEED.settings.phone); assert.equal(g.call('save', { token: t, kind: 'settings', data: { ledWatts: 'abc' } }).field, 'ledWatts');
   const p = g.a('all').products.find(p => p.id === 'cable-computer-c13'); const x = g.a('save', { kind: 'products', id: p.id, data: { ...p, rows: [['Length', '1.5 m'], ['', 'no'], 'bad'] } }); assert.deepEqual(x.rows, [['Length', '1.5 m']]); assert.equal(x.imgs[0], 'photos/cable-c13.webp');
+});
+test('sections made by the owner', () => {
+  const g = ready(), t = g.token, bad = d => g.call('save', { token: t, kind: 'rails', id: 'x1', data: d }).field; assert.equal(g.ok('shop').rails[0].id, 'leads');
+  assert.equal(bad({}), 'title'); assert.equal(bad({ title: 'A', show: 'c-nope' }), 'show'); assert.equal(bad({ title: 'A', show: 'fav', link: 'javascript:x' }), 'link');
+  g.a('save', { kind: 'rails', id: 'x1', data: { title: 'New ones', show: 'new', img: 'javascript:x' } }); assert.equal(g.ok('shop').rails.find(r => r.id === 'x1').img, '');
+  g.a('save', { kind: 'settings', data: { sections: [{ id: 'r-x1', on: false }, { id: 'r-gone', on: true }, { id: 'pick', on: true }] } }); assert.deepEqual(g.ok('shop').settings.sections.map(x => x.id), ['r-x1', 'pick']);
+  assert.match(g.call('del', { token: t, kind: 'categories', id: 'cables' }).error, /products/);
+  g.a('save', { kind: 'categories', id: 'empty', data: { name: 'Empty', calc: 'evil' } }); assert.equal(g.a('all').categories.find(c => c.id === 'empty').calc, ''); g.a('save', { kind: 'rails', id: 'x2', data: { title: 'E', show: 'c-empty' } });
+  assert.match(g.call('del', { token: t, kind: 'categories', id: 'empty' }).error, /section on the front page/); g.a('del', { kind: 'rails', id: 'x2' }); g.a('del', { kind: 'categories', id: 'empty' });
 });

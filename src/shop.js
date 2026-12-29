@@ -259,5 +259,5 @@ async function load() {
 }
 S = LIVE ? box.get('shop') || local({ op: 'shop' }) : local({ op: 'shop' });
 S.settings.hasCodes = !LIVE && deviceDb.list('coupons').length > 0;
-if (!LIVE && ['settings', 'categories', 'products', 'coupons', 'slides', 'ends', 'faults', 'faqs'].some(k => Object.keys(deviceDb.own(k)).length)) ME.note = `<p class="note">You changed the shop on this device. Customers do not see it yet. <a href="${u('admin')}">Open admin</a></p>`;
+if (!LIVE && ['settings', 'categories', 'products', 'coupons', 'slides', 'ends', 'faults', 'faqs', 'rails'].some(k => Object.keys(deviceDb.own(k)).length)) ME.note = `<p class="note">You changed the shop on this device. Customers do not see it yet. <a href="${u('admin')}">Open admin</a></p>`;
 ME.cart = ME.cart.filter(i => P(i.id) && i.qty > 0); draw(); pixels(); if (LIVE) load().catch(() => {});

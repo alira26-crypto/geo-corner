@@ -3,8 +3,9 @@
 // and inside Google Apps Script (backend/Code.gs is built from this file). Everything here is synchronous.
 var PAYS = { cod: 'Cash on delivery', shop: 'Pay at the shop', jazzcash: 'JazzCash', easypaisa: 'Easypaisa', raast: 'Raast', bank: 'Bank transfer' };
 var FLOW = { deliver: ['new', 'confirmed', 'packed', 'shipped', 'delivered'], pickup: ['new', 'confirmed', 'packed', 'delivered'] };
-var KINDS = ['categories', 'products', 'coupons', 'reviews', 'messages', 'orders', 'slides', 'ends', 'faults', 'faqs'];
+var KINDS = ['categories', 'products', 'coupons', 'reviews', 'messages', 'orders', 'slides', 'ends', 'faults', 'faqs', 'rails'];
 // The parts of the front page the owner can switch, rename and move. The match finder always comes first.
+// Sections the owner adds are kept as rails and stand in the same list as r-<id>.
 var SECTIONS = ['strip', 'kinds', 'spot', 'sale', 'pick', 'ends', 'checks', 'calc', 'faults', 'ask', 'reviews', 'seen', 'visit'];
 
 function Bad(m, field, code) { var e = new Error(m); e.user = true; e.field = field; e.code = code; return e; }
@@ -93,7 +94,7 @@ function makeCore(db, env) {
   var put = function (o) { totalUp(o); db.set('orders', o.id, o); return o; };
 
   var clean = {
-    categories: function (d) { if (!S(d.name)) throw Bad('Please enter the category name.', 'name'); return { name: S(d.name, 60), art: S(d.art, 20) || 'wall', text: S(d.text, 200), img: pic(d.img), guideTitle: S(d.guideTitle, 100), guide: S(d.guide, 1000), sort: N(d.sort, 'order', 'sort') || 0, hidden: !!d.hidden }; },
+    categories: function (d) { if (!S(d.name)) throw Bad('Please enter the category name.', 'name'); return { name: S(d.name, 60), art: S(d.art, 20) || 'wall', text: S(d.text, 200), img: pic(d.img), guideTitle: S(d.guideTitle, 100), guide: S(d.guide, 1000), ask: S(d.ask, 40), short: S(d.short, 20), calc: d.calc === 'led' || d.calc === 'batt' ? d.calc : '', sort: N(d.sort, 'order', 'sort') || 0, hidden: !!d.hidden }; },
     products: function (d, id) {
       if (!S(d.name)) throw Bad('Please enter the product name.', 'name');
       if (!db.get('categories', S(d.cat, 60))) throw Bad('Please choose a category.', 'cat');
@@ -104,6 +105,12 @@ function makeCore(db, env) {
       return x;
     },
     ends: function (d) { if (!S(d.name)) throw Bad('Please enter a name people know, such as Blue tip.', 'name'); return { group: d.group === 'cable' ? 'cable' : 'pin', name: S(d.name, 60), size: S(d.size, 40), devices: S(d.devices, 120), img: pic(d.img), sort: N(d.sort, 'place', 'sort') || 0, hidden: !!d.hidden }; },
+    rails: function (d) {
+      if (!S(d.title)) throw Bad('Please enter the heading.', 'title');
+      var show = S(d.show, 90), to = S(d.link, 90); if (!/^(fav|new|sale|all|words)$/.test(show) && !(/^c-[\w-]+$/.test(show) && db.get('categories', show.slice(2)))) throw Bad('Please choose what this section shows.', 'show');
+      if (to && !/^([cp]-[\w-]+|shop|track|help)$/.test(to)) throw Bad('Please choose a page from the list.', 'link');
+      return { title: S(d.title, 80), text: S(d.text, show === 'words' ? 600 : 200), show: show, link: to, label: S(d.label, 40), img: pic(d.img) };
+    },
     faults: function (d) { if (!S(d.title)) throw Bad('Please enter the problem.', 'title'); if (!S(d.heading)) throw Bad('Please enter the short answer.', 'heading'); return { title: S(d.title, 80), heading: S(d.heading, 80), text: S(d.text, 600), led: ['r', 'a', 'g'].indexOf(d.led) > -1 ? d.led : 'r', sort: N(d.sort, 'place', 'sort') || 0, hidden: !!d.hidden }; },
     faqs: function (d) { if (!S(d.q)) throw Bad('Please enter the question.', 'q'); if (!S(d.a)) throw Bad('Please enter the answer.', 'a'); return { q: S(d.q, 150), a: S(d.a, 1500), sort: N(d.sort, 'place', 'sort') || 0, hidden: !!d.hidden }; },
     slides: function (d) {
@@ -121,7 +128,7 @@ function makeCore(db, env) {
     settings: function (d) {
       var s = settings(), x = {}, k;
       for (k in s) if (k !== 'id') x[k] = s[k];
-      ['name', 'tagline', 'address', 'announce', 'heroTitle', 'heroText'].forEach(function (k) { if (k in d) x[k] = S(d[k], 300); });
+      ['name', 'tagline', 'address', 'announce', 'heroTitle', 'heroText', 'findText', 'endPin', 'endCable'].forEach(function (k) { if (k in d) x[k] = S(d[k], 300); });
       ['about', 'policy'].forEach(function (k) { if (k in d) x[k] = S(d[k], 3000); });
       ['ig', 'fb', 'tt', 'yt', 'wach'].forEach(function (k) { if (k in d) x[k] = web(d[k]); });
       if ('phone' in d) { if (!/^\+?[\d\s-]{10,17}$/.test(S(d.phone))) throw Bad('Please enter a phone number like +92 300 1234567.', 'phone'); x.phone = S(d.phone, 20); }
@@ -132,7 +139,7 @@ function makeCore(db, env) {
       if ('gaId' in d) { if (S(d.gaId) && !/^G-[A-Z0-9]{6,14}$/.test(S(d.gaId))) throw Bad('The Google Analytics ID looks like G-ABC1234567.', 'gaId'); x.gaId = S(d.gaId); }
       if ('pixelId' in d) { if (S(d.pixelId) && !/^\d{10,18}$/.test(S(d.pixelId))) throw Bad('The Meta Pixel ID is 15 or 16 digits.', 'pixelId'); x.pixelId = S(d.pixelId); }
       if (Array.isArray(d.hours) && d.hours.length === 7) x.hours = d.hours.map(function (h) { return Array.isArray(h) && h[0] >= 0 && h[1] <= 24 && h[0] < h[1] ? [Number(h[0]), Number(h[1])] : null; });
-      if (Array.isArray(d.sections)) { var seen = {}; x.sections = d.sections.filter(function (r) { var ok = r && SECTIONS.indexOf(r.id) > -1 && !seen[r.id]; if (ok) seen[r.id] = 1; return ok; }).map(function (r) { return { id: r.id, on: !!r.on, title: S(r.title, 80), text: S(r.text, 200) }; }); }
+      if (Array.isArray(d.sections)) { var seen = {}; x.sections = d.sections.filter(function (r) { var ok = r && (SECTIONS.indexOf(r.id) > -1 || /^r-/.test(r.id) && db.get('rails', String(r.id).slice(2))) && !seen[r.id]; if (ok) seen[r.id] = 1; return ok; }).map(function (r) { return { id: r.id, on: !!r.on, title: S(r.title, 80), text: S(r.text, 200) }; }); }
       if (Array.isArray(d.checks)) x.checks = d.checks.map(function (r) { return [S(r && r[0], 60), S(r && r[1], 300)]; }).filter(function (r) { return r[0]; }).slice(0, 6);
       if ('ledWatts' in d) { x.ledWatts = (Array.isArray(d.ledWatts) ? d.ledWatts : String(d.ledWatts).split(/[,\s]+/)).map(Number).filter(function (n) { return n > 0 && n <= 100; }).slice(0, 8); if (!x.ledWatts.length) throw Bad('Please enter at least one number, such as 9.6.', 'ledWatts'); }
       if ('ledSpare' in d) { x.ledSpare = W(d.ledSpare, 'spare', 'ledSpare', 100); if (x.ledSpare == null) x.ledSpare = 20; }
@@ -152,7 +159,7 @@ function makeCore(db, env) {
       out.pays = paysOn().map(function (p) { return { id: p.id }; });
       var cats = db.list('categories').filter(function (c) { return !c.hidden; }).sort(function (a, b) { return a.sort - b.sort; }), on = {}; cats.forEach(function (c) { on[c.id] = 1; });
       return {
-        settings: out, categories: cats, slides: shown('slides'), ends: shown('ends'), faults: shown('faults'), faqs: shown('faqs'),
+        settings: out, categories: cats, slides: shown('slides'), ends: shown('ends'), faults: shown('faults'), faqs: shown('faqs'), rails: db.list('rails'),
         products: db.list('products').filter(function (p) { return !p.hidden && on[p.cat]; }).map(function (p) { var x = {}, k; for (k in p) if (k !== 'cost') x[k] = p[k]; return x; }),
         reviews: db.list('reviews').filter(function (r) { return r.status === 'shown'; }).map(function (r) { return { product: r.product, name: r.name, stars: r.stars, text: r.text, at: r.at }; })
       };
@@ -198,7 +205,7 @@ function makeCore(db, env) {
     state: function (d) { return env.state(d); }, setup: function (d) {
       var r = env.setup(d);
       // First start: take the starting list from the website, only into an empty shop.
-      if (d.seed && !db.get('settings', 'main')) { db.set('settings', 'main', d.seed.settings); ['categories', 'products', 'slides', 'ends', 'faults', 'faqs'].forEach(function (k) { (d.seed[k] || []).forEach(function (x) { var y = {}, i; for (i in x) if (i !== 'id') y[i] = x[i]; db.set(k, x.id, y); }); }); }
+      if (d.seed && !db.get('settings', 'main')) { db.set('settings', 'main', d.seed.settings); ['categories', 'products', 'slides', 'ends', 'faults', 'faqs', 'rails'].forEach(function (k) { (d.seed[k] || []).forEach(function (x) { var y = {}, i; for (i in x) if (i !== 'id') y[i] = x[i]; db.set(k, x.id, y); }); }); }
       return r;
     }, login: function (d) { return env.login(d); }
   };
@@ -215,8 +222,9 @@ function makeCore(db, env) {
       db.set(d.kind, id, x); x.id = id; return x;
     },
     del: function (d) {
-      if (['categories', 'products', 'coupons', 'reviews', 'messages', 'slides', 'ends', 'faults', 'faqs'].indexOf(d.kind) < 0) throw Bad('This cannot be deleted.');
+      if (['categories', 'products', 'coupons', 'reviews', 'messages', 'slides', 'ends', 'faults', 'faqs', 'rails'].indexOf(d.kind) < 0) throw Bad('This cannot be deleted.');
       if (d.kind === 'categories' && db.list('products').some(function (p) { return p.cat === d.id; })) throw Bad('Please move or delete the products in this category first.');
+      if (d.kind === 'categories' && db.list('rails').some(function (r) { return r.show === 'c-' + d.id; })) throw Bad('A section on the front page shows this category. Please change or delete that section first.');
       if (d.kind === 'ends' && db.list('products').some(function (p) { return p.end === d.id; })) throw Bad('Some products use this end. Please change them first, or hide the end.');
       db.del(d.kind, S(d.id, 80)); return {};
     },
@@ -258,11 +266,11 @@ function makeCore(db, env) {
 
 // ---- Google Sheet home of the shop. Run start() once, then Deploy > New deployment > Web app.
 // No password or key is written here: they are kept in this script's own properties.
-var HEAD = { orders: ['Date', 'Name', 'Mobile', 'City', 'Items', 'Total', 'Paid', 'Status'], products: ['Name', 'Price', 'Stock'], categories: ['Name'], coupons: ['Discount', 'On'], reviews: ['Name', 'Stars', 'Text', 'Status'], messages: ['Name', 'Mobile', 'Message', 'Status'], settings: ['Phone'], slides: ['Heading', 'On'], ends: ['Name', 'Size', 'Devices'], faults: ['Problem', 'Answer'], faqs: ['Question', 'Answer'] };
+var HEAD = { orders: ['Date', 'Name', 'Mobile', 'City', 'Items', 'Total', 'Paid', 'Status'], products: ['Name', 'Price', 'Stock'], categories: ['Name'], coupons: ['Discount', 'On'], reviews: ['Name', 'Stars', 'Text', 'Status'], messages: ['Name', 'Mobile', 'Message', 'Status'], settings: ['Phone'], slides: ['Heading', 'On'], ends: ['Name', 'Size', 'Devices'], faults: ['Problem', 'Answer'], faqs: ['Question', 'Answer'], rails: ['Heading', 'Shows'] };
 var COLS = {
   orders: function (o) { return [Utilities.formatDate(new Date(o.at), 'Asia/Karachi', 'yyyy-MM-dd HH:mm'), o.name, o.phone, o.way === 'pickup' ? 'Collects' : o.city, o.items.map(function (i) { return i.qty + ' x ' + i.name; }).join(', '), o.open ? 'Price to set' : o.total, o.paid, o.status]; },
   products: function (p) { return [p.name, p.price, p.stock]; }, categories: function (c) { return [c.name]; }, coupons: function (c) { return [c.value + (c.type === 'percent' ? '%' : ' Rs'), c.active ? 'Yes' : 'No']; },
-  reviews: function (r) { return [r.name, r.stars, r.text, r.status]; }, messages: function (m) { return [m.name, m.phone, m.text, m.status]; }, settings: function (s) { return [s.phone]; }, slides: function (x) { return [x.title, x.hidden ? 'No' : 'Yes']; }, ends: function (x) { return [x.name, x.size, x.devices]; }, faults: function (x) { return [x.title, x.heading]; }, faqs: function (x) { return [x.q, x.a]; }
+  reviews: function (r) { return [r.name, r.stars, r.text, r.status]; }, messages: function (m) { return [m.name, m.phone, m.text, m.status]; }, settings: function (s) { return [s.phone]; }, slides: function (x) { return [x.title, x.hidden ? 'No' : 'Yes']; }, ends: function (x) { return [x.name, x.size, x.devices]; }, faults: function (x) { return [x.title, x.heading]; }, faqs: function (x) { return [x.q, x.a]; }, rails: function (x) { return [x.title, x.show]; }
 };
 var props = function () { return PropertiesService.getScriptProperties(); };
 var book = function () { var id = props().getProperty('book'); return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActive(); };

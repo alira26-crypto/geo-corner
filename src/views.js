@@ -1,6 +1,6 @@
 // Every page of the shop as HTML text. Used in the browser and by build.mjs, which writes real pages for Google.
 var h = esc, rs = money;
-var S = { settings: {}, categories: [], products: [], slides: [], ends: [], faults: [], faqs: [], reviews: [] };
+var S = { settings: {}, categories: [], products: [], slides: [], ends: [], faults: [], faqs: [], rails: [], reviews: [] };
 var ME = { cart: [], saved: [], mine: [], seen: [], draft: {}, coupon: null, live: false, now: null }; // live = a Google Sheet is joined
 var F0 = { q: '', v: '', a: '', sort: 'pick' }, f = { q: '', v: '', a: '', sort: 'pick' }, cur = { qty: 1 };
 var KNOWN = {}; // products that have a page of their own on the host
@@ -50,7 +50,7 @@ var many = function (n, w) { return n + ' ' + (n === 1 ? w : w + 's'); };
 var header = function (r) {
   var n = ME.cart.reduce(function (a, i) { return a + i.qty; }, 0), o = openNow(), s = S.settings;
   return '<a class="skip" href="#main" data-a="skip">Skip to the chargers</a>' + (ME.note || '') + (s.announce ? '<p class="news">' + h(s.announce) + '</p>' : '')
-    + '<header class="top"><div class="wrap"><a class="brand" href="' + u() + '">' + logo() + '</a><form class="find" data-f="find" role="search"><input id="q" name="q" type="search" placeholder="Search 19V 3.42A, router, scooty" aria-label="Search by number or device" value="' + h(f.q) + '"><button aria-label="Search">' + ic('search') + '</button></form>'
+    + '<header class="top"><div class="wrap"><a class="brand" href="' + u() + '">' + logo() + '</a><form class="find" data-f="find" role="search"><input id="q" name="q" type="search" placeholder="' + h(s.findText || 'Search 19V 3.42A, router, scooty') + '" aria-label="Search by number or device" value="' + h(f.q) + '"><button aria-label="Search">' + ic('search') + '</button></form>'
     + '<a class="tl" aria-label="Track order" href="' + u('track') + '">' + ic('truck') + '<span>Track order</span></a><a class="tl" aria-label="Saved" href="' + u('saved') + '">' + ic('heart') + '<span>Saved</span></a><button class="tl" data-a="cart" aria-label="Cart, ' + many(n, 'item') + '">' + ic('cart') + '<span>Cart</span><b id="cn"' + (n ? '' : ' hidden') + '>' + n + '</b></button></div>'
     + '<nav aria-label="Kinds of charger"><div class="wrap"><a href="' + u('shop') + '"' + (r === 'shop' ? ' aria-current="page"' : '') + '>All</a>' + S.categories.map(function (c) { return '<a href="' + u('c-' + c.id) + '"' + (r === 'c-' + c.id ? ' aria-current="page"' : '') + '>' + h(c.name) + '</a>'; }).join('') + '<span class="now" id="now">' + nowTag(o) + '</span></div></nav></header>';
 };
@@ -70,8 +70,10 @@ var finderResult = function () {
   return { on: 'g', html: '<p><b>' + word + '</b> ' + (l.length === 1 ? 'fits' : 'fit') + ' these numbers. Now compare the pin.</p><ul>' + l.slice(0, 3).map(function (p) { return '<li><a href="' + u('p-' + p.id) + '">' + img(p) + '<span>' + h(p.name) + '<small>' + h(p.pin) + '</small></span></a></li>'; }).join('') + '</ul>' + '<button class="btn sm">Show ' + (l.length > 1 ? 'all ' + l.length : 'it') + ' with details</button>' };
 };
 var finder = function () {
+  var kinds = S.categories.filter(function (c) { return S.products.some(function (p) { return p.cat === c.id && p.v; }); });
+  if (kinds.length && !kinds.some(function (c) { return c.id === mt.cat; })) { var p0 = S.products.filter(function (p) { return p.cat === kinds[0].id && p.v; })[0]; mt = { cat: kinds[0].id, v: String(p0.v), a: String(p0.a || '') }; }
   var r = finderResult();
-  return '<form class="adp" data-f="match" novalidate><svg class="cord in" viewBox="0 0 1100 130" aria-hidden="true"><path d="M-10 100C260 120 420 116 620 104S900 40 1110 72"/></svg><svg class="cord dc" viewBox="0 0 300 300" aria-hidden="true"><path d="M-10 40C160 40 250 90 180 170S-10 190 60 262"/><g transform="translate(56 256) rotate(48)"><rect y="-13" width="50" height="26" rx="6"/><rect class="tip" x="50" y="-8" width="34" height="16" rx="2"/></g></svg><i class="led ' + r.on + '" id="mled"></i><div class="lbl"><label class="for">Charger for<select name="cat" id="m-cat">' + S.categories.filter(function (c) { return S.products.some(function (p) { return p.cat === c.id && p.v; }); }).map(function (c) { return '<option value="' + h(c.id) + '"' + (c.id === mt.cat ? ' selected' : '') + '>' + h(({ laptop: 'a laptop', internet: 'a router or internet device', lights: 'LED lights', battery: 'a battery', scooty: 'an electric scooty', torch: 'a torch' })[c.id] || c.name) + '</option>'; }).join('') + '</select></label>'
+  return '<form class="adp" data-f="match" novalidate><svg class="cord in" viewBox="0 0 1100 130" aria-hidden="true"><path d="M-10 100C260 120 420 116 620 104S900 40 1110 72"/></svg><svg class="cord dc" viewBox="0 0 300 300" aria-hidden="true"><path d="M-10 40C160 40 250 90 180 170S-10 190 60 262"/><g transform="translate(56 256) rotate(48)"><rect y="-13" width="50" height="26" rx="6"/><rect class="tip" x="50" y="-8" width="34" height="16" rx="2"/></g></svg><i class="led ' + r.on + '" id="mled"></i><div class="lbl"><label class="for">Charger for<select name="cat" id="m-cat">' + kinds.map(function (c) { return '<option value="' + h(c.id) + '"' + (c.id === mt.cat ? ' selected' : '') + '>' + h(c.ask || c.name) + '</option>'; }).join('') + '</select></label>'
     + '<div class="out"><span>OUTPUT</span><label><input id="m-v" name="v" inputmode="decimal" autocomplete="off" maxlength="5" value="' + h(mt.v) + '" aria-label="Volts"><b>V</b></label><svg viewBox="0 0 30 20" aria-hidden="true"><path d="M0 5h30M0 14h7M11.5 14h7M23 14h7"/></svg><label><input id="m-a" name="a" inputmode="decimal" autocomplete="off" maxlength="5" value="' + h(mt.a) + '" aria-label="Amps"><b>A</b></label></div><div class="res" id="mres" aria-live="polite">' + r.html + '</div></div></form>';
 };
 
@@ -158,7 +160,7 @@ var SECT = {
   ends: ['Which end does yours have?', 'Look at the end of your old charger or cable and tap the same picture. The pencil shows the real size.'], checks: ['Three things must match', ''], calc: ['Work out what you need', ''],
   faults: ['What is your old charger doing?', ''], ask: ['Cannot read the label?', 'Tell us the device. We find the charger and reply on WhatsApp.'], reviews: ['What customers say', ''], seen: ['Seen recently', ''], visit: ['Bring your old charger to the shop', '']
 };
-var secs = function () { var own = S.settings.sections || [], l = own.filter(function (x) { return SECT[x.id]; }).slice(); SECTIONS.forEach(function (id, i) { if (!l.some(function (x) { return x.id === id; })) l.splice(own.length ? l.length : i, 0, { id: id, on: true }); }); return l.map(function (x) { return { id: x.id, on: x.on, title: x.title || SECT[x.id][0], text: x.text || SECT[x.id][1] }; }); };
+var secs = function () { var own = S.settings.sections || [], rails = S.rails || [], R = function (id) { return rails.filter(function (r) { return 'r-' + r.id === id; })[0]; }, l = own.filter(function (x) { return SECT[x.id] || R(x.id); }).slice(); SECTIONS.forEach(function (id, i) { if (!l.some(function (x) { return x.id === id; })) l.splice(own.length ? l.length : i, 0, { id: id, on: true }); }); rails.forEach(function (r) { if (l.some(function (x) { return x.id === 'r-' + r.id; })) return; var i = l.map(function (x) { return x.id; }).indexOf('pick'); l.splice(i < 0 ? l.length : i + 1, 0, { id: 'r-' + r.id, on: true }); }); return l.map(function (x) { var r = R(x.id); if (r) return { id: x.id, on: x.on, title: r.title, text: r.text, own: r }; return { id: x.id, on: x.on, title: x.title || SECT[x.id][0], text: x.text || SECT[x.id][1] }; }); };
 var sec = function (id) { var x = secs().filter(function (x) { return x.id === id; })[0]; return { title: h(x.title), text: h(x.text), on: x.on }; };
 var End = function (id) { return (S.ends || []).filter(function (e) { return e.id === id; })[0]; };
 var withEnd = function (id) { return S.products.filter(function (p) { return p.end === id && !sold(p); }); };
@@ -171,13 +173,15 @@ var endResult = function () {
 var endTiles = function () { return (S.ends || []).filter(function (e) { return e.group === tool.ends; }).map(function (e) { return '<button data-a="pin" data-v="' + h(e.id) + '" aria-pressed="' + (e.id === tool.pin) + '">' + (e.img ? '<img src="' + at(e.img) + '" alt="" width="420" height="315" loading="lazy" decoding="async">' : '<i class="noimg">' + ic('photo') + '</i>') + '<b>' + h(e.name) + '</b><span>' + h(e.devices) + '</span><small>' + h(e.size) + '</small></button>'; }).join(''); };
 var ends = function () {
   var has = function (g) { return (S.ends || []).some(function (e) { return e.group === g; }); }; if (!has('pin') && !has('cable')) return ''; if (!has(tool.ends)) tool.ends = has('pin') ? 'pin' : 'cable'; if (tool.pin && !End(tool.pin)) tool.pin = '';
-  return '<section class="band alu" id="pins"><div class="wrap"><h2>' + sec('ends').title + '</h2><p class="lead">' + sec('ends').text + '</p>' + (has('pin') && has('cable') ? '<div class="tabs" role="group" aria-label="Kind of end">' + [['pin', 'Charger pin'], ['cable', 'Power cable']].map(function (t) { return '<button data-a="ends" data-v="' + t[0] + '" aria-pressed="' + (tool.ends === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') + '<div class="pinl" id="pinl" role="group" aria-label="Ends">' + endTiles() + '</div><div class="ans" id="pin-out" aria-live="polite">' + endResult() + '</div></div></section>';
+  return '<section class="band alu" id="pins"><div class="wrap"><h2>' + sec('ends').title + '</h2><p class="lead">' + sec('ends').text + '</p>' + (has('pin') && has('cable') ? '<div class="tabs" role="group" aria-label="Kind of end">' + [['pin', h(S.settings.endPin || 'Charger pin')], ['cable', h(S.settings.endCable || 'Power cable')]].map(function (t) { return '<button data-a="ends" data-v="' + t[0] + '" aria-pressed="' + (tool.ends === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') + '<div class="pinl" id="pinl" role="group" aria-label="Ends">' + endTiles() + '</div><div class="ans" id="pin-out" aria-live="polite">' + endResult() + '</div></div></section>';
 };
 var chips = function (k, l) { return '<div class="chips" role="group" aria-label="' + ({ wm: 'Strip brightness', lv: 'Strip volts', ba: 'Charger' })[k] + '">' + l.map(function (x) { return '<button type="button" data-a="set" data-k="' + k + '" data-v="' + h(x[0]) + '" aria-pressed="' + (String(tool[k]) === String(x[0])) + '">' + x[1] + '</button>'; }).join('') + '</div>'; };
 var slider = function (k, label, min, max, step, unit) { return '<label class="sld" for="tl-' + k + '"><span>' + label + ' <b><output id="tv-' + k + '">' + tool[k] + '</output> ' + unit + '</b></span><input type="range" id="tl-' + k + '" data-tool="' + k + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + tool[k] + '"></label>'; };
-var batts = function () { return S.products.filter(function (p) { return p.cat === 'battery' && p.a && !sold(p); }).sort(function (a, b) { return a.a - b.a; }); };
+// Which calculator a category feeds. Categories saved before this choice existed keep their old one.
+var calcOf = function (p) { var c = Cat(p.cat) || {}; return c.calc == null ? ({ lights: 'led', battery: 'batt' })[c.id] : c.calc; };
+var batts = function () { return S.products.filter(function (p) { return calcOf(p) === 'batt' && p.a && !sold(p); }).sort(function (a, b) { return a.a - b.a; }); };
 // Watts of the strip plus a fifth to spare, then the smallest supply that covers it.
-var ledPick = function (m, wm, v) { var w = m * wm, need = Math.ceil(w * (1 + (S.settings.ledSpare == null ? 20 : S.settings.ledSpare) / 100) - 1e-9); return { w: Math.round(w * 10) / 10, need: need, p: S.products.filter(function (p) { return p.cat === 'lights' && p.v === v && !sold(p) && (p.w || p.v * (p.a || 0)) >= need; }).sort(function (a, b) { return (a.w || a.v * a.a) - (b.w || b.v * b.a); })[0] }; };
+var ledPick = function (m, wm, v) { var w = m * wm, need = Math.ceil(w * (1 + (S.settings.ledSpare == null ? 20 : S.settings.ledSpare) / 100) - 1e-9); return { w: Math.round(w * 10) / 10, need: need, p: S.products.filter(function (p) { return calcOf(p) === 'led' && p.v === v && !sold(p) && (p.w || p.v * (p.a || 0)) >= need; }).sort(function (a, b) { return (a.w || a.v * a.a) - (b.w || b.v * b.a); })[0] }; };
 // Lead-acid: about a fifth is lost while charging, and the current should stay under a quarter of the Ah.
 var battTime = function (ah, a) { return { h: Math.max(1, Math.round(ah * 1.2 / a)), strong: a > ah * .25 + 1e-9 }; };
 var pickCard = function (p) { return '<div class="got">' + img(p) + '<div><h3>' + h(p.name) + '</h3><p>' + price(p) + '</p><div class="row"><button class="btn sm" data-a="quick" data-id="' + h(p.id) + '">Add to cart</button><a class="btn line sm" href="' + u('p-' + p.id) + '">Details</a></div></div></div>'; };
@@ -194,7 +198,7 @@ var calcForm = function () {
   var l = batts(); if (!l.some(function (p) { return p.id === tool.ba; })) tool.ba = (l[0] || {}).id; return slider('ah', 'Size of your battery', 20, 250, 5, 'Ah') + '<div><b class="lb">Charger</b>' + chips('ba', l.map(function (p) { return [p.id, p.a + 'A']; })) + '</div>';
 };
 var calcs = function () {
-  var a = S.products.some(function (p) { return p.cat === 'lights' && p.v; }), b = batts().length; if (!a && !b) return ''; if (!a) tool.tab = 'batt'; if (!b) tool.tab = 'led';
+  var a = S.products.some(function (p) { return calcOf(p) === 'led' && p.v; }), b = batts().length; if (!a && !b) return ''; if (!a) tool.tab = 'batt'; if (!b) tool.tab = 'led';
   return '<section class="band ink" id="calc"><div class="wrap"><h2>' + sec('calc').title + '</h2>' + (a && b ? '<div class="tabs" role="group" aria-label="Calculator">' + [['led', 'LED strip'], ['batt', 'Battery charging time']].map(function (t) { return '<button data-a="calc" data-v="' + t[0] + '" aria-pressed="' + (tool.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') + '<div class="calc"><div class="cf" id="calc-form">' + calcForm() + '</div><div class="cr" id="calc-out" aria-live="polite">' + calcResult() + '</div></div></div></section>';
 };
 var faultOut = function () { var x = S.faults[tool.fault] || S.faults[0]; return '<i class="led ' + h(x.led) + '"></i><h3>' + h(x.heading) + '</h3><p>' + h(x.text) + '</p><div class="row"><button class="btn sm" data-a="jump" data-to="m-v">Match a new charger</button>' + waLink('Hello Geo Corner, my charger has a problem: ' + x.title.toLowerCase() + '. I am sending a photo of its label.', 'Ask on WhatsApp', 'line sm') + '</div>'; };
@@ -204,7 +208,7 @@ var askModel = function () { return '<div><h2>' + sec('ask').title + '</h2><p>' 
 /* Sizes that run past under the front slider. The second copy only fills the loop. */
 var ticker = function () {
   var l = S.products.filter(function (p) { return !sold(p) && p.v; }); if (l.length < 8) return '';
-  var one = function (dup) { return '<ul' + (dup ? ' aria-hidden="true"' : '') + '>' + l.map(function (p) { return '<li><a href="' + u('p-' + p.id) + '"' + (dup ? ' tabindex="-1"' : '') + '><b>' + spec(p).slice(0, 2).join(' ') + '</b> ' + h(({ laptop: 'laptop', cables: 'cable', internet: 'router', lights: 'LED', battery: 'battery', scooty: 'scooty', torch: 'torch' })[p.cat] || (Cat(p.cat) || {}).name) + '</a></li>'; }).join('') + '</ul>'; };
+  var one = function (dup) { return '<ul' + (dup ? ' aria-hidden="true"' : '') + '>' + l.map(function (p) { return '<li><a href="' + u('p-' + p.id) + '"' + (dup ? ' tabindex="-1"' : '') + '><b>' + spec(p).slice(0, 2).join(' ') + '</b> ' + h((Cat(p.cat) || {}).short || (Cat(p.cat) || {}).name) + '</a></li>'; }).join('') + '</ul>'; };
   return '<nav class="strip" aria-label="All sizes"><div>' + one() + one(1) + '</div></nav>';
 };
 /* Spotlight: chargers turn past in a row and the one in the middle can be bought. */
@@ -222,6 +226,15 @@ var picks = function () {
 };
 var kindTile = function (c) { var p = S.products.find(function (p) { return p.cat === c.id && p.featured; }) || S.products.find(function (p) { return p.cat === c.id; }) || { art: c.art, name: c.name }; return '<a href="' + u('c-' + c.id) + '">' + (c.img || (p.imgs || [])[0] && !p.v ? '<img src="' + at(c.img || p.imgs[0]) + '" alt="" loading="lazy" width="400" height="400">' : Art.svg(Object.assign({}, p, { art: c.art }), c.name)) + '<h3>' + h(c.name) + '</h3><p>' + h(c.text) + '</p></a>'; };
 
+/* Sections made by the owner in admin */
+var ownSec = function (r) {
+  var more = r.link ? '<a href="' + u(r.link) + '">' + h(r.label || 'See all') + '</a>' : '';
+  if (r.show === 'words') return '<section class="band alu"><div class="wrap ' + (r.img ? 'duo own' : 'own') + '"><div><h2>' + h(r.title) + '</h2><p>' + h(r.text) + '</p>' + (r.link ? '<a class="btn" href="' + u(r.link) + '">' + h(r.label || 'See more') + '</a>' : '') + '</div>' + (r.img ? '<img src="' + at(r.img) + '" alt="" loading="lazy" decoding="async">' : '') + '</div></section>';
+  var l = S.products.filter(function (p) { return !sold(p) && (r.show === 'fav' ? p.featured : r.show === 'sale' ? p.disc && p.price != null : r.show.slice(0, 2) === 'c-' ? p.cat === r.show.slice(2) : true); });
+  if (r.show === 'new') l = l.slice().sort(function (a, b) { return b.at - a.at; });
+  return l.length ? '<section class="wrap list" id="r-' + h(r.id) + '">' + rail(h(r.title), l.slice(0, 16).map(card), more, true).replace('<div class="rail"', (r.text ? '<p class="lead">' + h(r.text) + '</p>' : '') + '<div class="rail"') + '</section>' : '';
+};
+
 var V = {
   home: function () {
     var wrap = function (b) { return '<section class="wrap list">' + b + '</section>'; }, live = S.products.filter(function (p) { return !sold(p); });
@@ -233,7 +246,7 @@ var V = {
       reviews: function (x) { return S.reviews.length ? wrap(rail(x.title, S.reviews.slice().sort(function (a, b) { return b.at - a.at; }).slice(0, 12).map(rev), '', true)) : ''; },
       seen: function () { return seenRail(); }, visit: function () { return visit(); }
     };
-    return hero() + secs().filter(function (x) { return x.on; }).map(function (x) { return D[x.id](sec(x.id)); }).join('');
+    return hero() + secs().filter(function (x) { return x.on; }).map(function (x) { return x.own ? ownSec(x.own) : D[x.id](sec(x.id)); }).join('');
   },
   shop: function (cat) {
     var c = Cat(cat), l = listFor(cat), base = S.products.filter(function (p) { return !cat || p.cat === cat; }), volts = Array.from(new Set(base.map(function (p) { return p.v; }).filter(Boolean))).sort(function (a, b) { return a - b; });
@@ -251,7 +264,7 @@ var V = {
       + '<dl class="tab">' + t.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + h(r[1]) + '</dd></div>'; }).join('') + '</dl>' + (p.desc ? '<p class="desc">' + h(p.desc) + '</p>' : '')
       + (sold(p) ? '<p class="low">Sold out right now. Ask us when it is back.</p>' : (p.stock != null && p.stock <= 5 ? '<p class="low">Only ' + p.stock + ' left</p>' : '') + '<div class="act"><div class="qty"><button data-a="q" data-by="-1" aria-label="One less">' + ic('minus') + '</button><output id="qty">' + cur.qty + '</output><button data-a="q" data-by="1" aria-label="One more">' + ic('plus') + '</button></div><button class="btn" data-a="add">Add to cart</button><button class="btn line" data-a="now">Buy now</button></div>')
       + waLink('Hello Geo Corner, I want to ask about ' + p.name + (p.pin ? ' (' + p.pin + ')' : '') + '. ' + ORIGIN + u('p-' + p.id), 'Ask on WhatsApp', 'line') + '<p class="mut">Not sure it fits? Send a photo of your old label before you order.</p><p><button class="lk" data-a="share">Copy link to this charger</button></p></div></div>'
-      + (rv.length ? '<div class="revs"><h2>Reviews</h2><div>' + rv.map(rev).join('') + '</div></div>' : '') + (more.length ? '<div class="mh">' + rail(p.cat === 'cables' ? 'Other cables' : 'Other sizes', more.map(card), '', true) + '</div>' : '') + '</section>' + seenRail(id);
+      + (rv.length ? '<div class="revs"><h2>Reviews</h2><div>' + rv.map(rev).join('') + '</div></div>' : '') + (more.length ? '<div class="mh">' + rail(c ? 'More in ' + h(c.name) : 'More like this', more.map(card), '', true) + '</div>' : '') + '</section>' + seenRail(id);
   },
   checkout: function () {
     var l = cartLines(), s = S.settings, d = ME.draft, pick = d.way === 'pickup'; if (!l.length) return empty('Your cart is empty', 'Add a charger and come back here to order it.');

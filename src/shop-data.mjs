@@ -2,7 +2,7 @@
 // the site says "Ask for price". Sizes are the common standard ones for each kind of device.
 const off = id => ({ id, on: false, title: '', no: '', note: '', qr: '' });
 export const settings = {
-  name: 'Geo Corner', tagline: 'Power supplies and chargers', phone: '+92 300 8881562', wa: '+92 300 8881562', email: '',
+  name: 'Geo Corner', tagline: 'Power supplies and chargers', findText: 'Search 19V 3.42A, router, scooty', endPin: 'Charger pin', endCable: 'Power cable', phone: '+92 300 8881562', wa: '+92 300 8881562', email: '',
   address: 'Al-Khalil Centre, 16 Hall Road, Lahore', place: 'ChIJqeOAGTIbGTkRoDWjTdsYYtM', lat: 31.5636516, lng: 74.3183304,
   hours: [null, [10, 21], [10, 21], [10, 21], [10, 21], [10, 21], [10, 21]], // Sunday first
   announce: '', heroTitle: 'Match your old charger by its label', heroText: 'Turn it over and find the word OUTPUT. Put those two numbers here.',
@@ -20,6 +20,8 @@ const guides = Object.fromEntries(Object.entries({
   torch: ['How to choose a torch charger', 'Look for the charging voltage on the torch or its old charger. A torch with one lithium cell charges at 4.2V, and many search lights use a 6V battery.'],
   cables: ['How to choose a power cable', 'Look at the socket on your device and match its shape: three flat slots for a computer, three round holes for most laptop chargers, two round holes for small devices. The amps printed on the cable must be the same as the device needs, or more. Never use a thin cable for a heater, iron or other large load.']
 }).map(([k, [guideTitle, guide]]) => [k, { guideTitle, guide }]));
+// Words for the match finder and the moving strip, and the calculator that uses the category
+const says = { laptop: ['a laptop', 'laptop'], internet: ['a router or internet device', 'router'], lights: ['LED lights', 'LED', 'led'], battery: ['a battery', 'battery', 'batt'], scooty: ['an electric scooty', 'scooty'], torch: ['a torch', 'torch'], cables: ['a cable', 'cable'] };
 export const categories = [
   ['laptop', 'Laptop chargers', 'brick', 'Matched by volts, amps and pin.'],
   ['internet', 'Internet device chargers', 'wall', 'For routers, fibre boxes, ONTs and access points.'],
@@ -28,7 +30,7 @@ export const categories = [
   ['scooty', 'Scooty chargers', 'scooty', 'For electric scooties and bikes.'],
   ['torch', 'Torch light chargers', 'torch', 'For rechargeable torches and search lights.'],
   ['cables', 'Power cables', 'cable', 'For computers, laptop chargers, monitors and UPS.']
-].map(([id, name, art, text], sort) => ({ id, name, art, text, img: '', ...guides[id], sort, hidden: false }));
+].map(([id, name, art, text], sort) => ({ id, name, art, text, img: '', ...guides[id], ask: says[id][0], short: says[id][1], calc: says[id][2] || '', sort, hidden: false }));
 
 // Photos live in src/photos and are copied to docs/photos by the build. Text for single products goes here too.
 const shots = n => [1, 2, 3, 4].map(i => `photos/${n}-${i}.jpg`);
@@ -70,12 +72,11 @@ const cable = (id, name, a, w, pin, fits, end, img, rows, featured) => ({ id, na
 const cables = [
   cable('cable-computer-c13', 'Computer power cable, 3 pin', 10, null, 'Three flat slots (C13) to 3 pin wall plug', 'Desktop computers, monitors, printers and UPS', 'c13', 'cable-c13', [['Voltage', 'Up to 250V'], ['Also called', 'C13 or CPU cable']], 1),
   cable('cable-laptop-c5', 'Laptop charger cable, 3 hole', 2.5, null, 'Three round holes (C5) to 3 pin wall plug', 'The wall side of most laptop chargers', 'c5', 'cable-c5', [['Voltage', 'Up to 250V'], ['Also called', 'C5, clover or Mickey Mouse cable']], 1),
-  cable('cable-figure-8-c7', 'Two hole power cable, figure 8', 2.5, null, 'Two round holes (C7) to 2 pin wall plug', 'Small adapters, printers, radios and some TVs', 'c7', 'cable-c7', [['Voltage', 'Up to 250V'], ['Also called', 'C7 or radio cable']], 1),
+  cable('cable-figure-8-c7', 'Tape lead, 2 hole', 2.5, null, 'Two round holes (C7) to 2 pin wall plug', 'Small adapters, printers, radios and some TVs', 'c7', 'cable-c7', [['Voltage', 'Up to 250V'], ['Also called', 'Figure 8, radio or C7 cable']], 1),
   cable('cable-ups-c14-c13', 'UPS and monitor cable, C14 to C13', 10, null, 'Three flat slots (C13) to three metal pins (C14)', 'Joining a computer or monitor to a UPS', 'c14', 'cable-c14', [['Voltage', 'Up to 250V'], ['Also called', 'Back to back cable']], 1),
   cable('cable-heavy-c19', 'Heavy power cable, 16A', 16, null, 'Large three slot end (C19) to 3 pin wall plug', 'Servers and large UPS', 'c19', 'cable-c19', [['Voltage', 'Up to 250V'], ['Also called', 'C19 cable']], 0),
   cable('cable-laptop-pin', 'Laptop charger pin cable, for repair', null, null, 'Tell us your pin', 'Replacing the broken wire and pin of a laptop charger', '', 'cable-pin', [['Other end', 'Open wires, to be soldered inside the charger']], 1),
-  cable('cable-usb-c', 'USB-C to USB-C charging cable', 5, 100, 'USB-C on both ends', 'Laptops, tablets and phones that charge from USB-C', '', 'cable-usbc', [['Needs', 'A USB-C charger that gives enough watts']], 1),
-  cable('tap-lead-3', 'Tap lead, 3 sockets', null, null, '3 pin wall plug', 'Several small devices from one wall socket', '', 'cable-tap', [['Switch', 'One switch for all sockets'], ['Do not use for', 'Heaters, irons and other large loads']], 1)
+  cable('cable-usb-c', 'USB-C to USB-C charging cable', 5, 100, 'USB-C on both ends', 'Laptops, tablets and phones that charge from USB-C', '', 'cable-usbc', [['Needs', 'A USB-C charger that gives enough watts']], 1)
 ].map((p, i) => ({ ...p, at: p.at - i * 1000 }));
 export const products = list.map(([id, name, cat, art, v, a, w, pin, fits, featured], i) => ({ id, name, cat, art, v, a, w, pin, fits, desc: '', sku: '', price: null, disc: 0, discType: 'percent', cost: null, stock: null, featured: !!featured, hidden: false, imgs: [], end: endOf[pin] || '', spot: false, rows: [], at: 1798550000000 - i * 1000, ...more[id] })).concat(cables);
 
@@ -100,10 +101,13 @@ export const ends = [
   ['eclips', 'pin', 'Red and black clips', 'Battery clips', 'Car, UPS and solar batteries', 'pin-clips'],
   ['c13', 'cable', 'Three flat slots', 'C13', 'Computers, monitors and printers', 'end-c13'],
   ['c5', 'cable', 'Three round holes', 'C5', 'Laptop chargers', 'end-c5'],
-  ['c7', 'cable', 'Two round holes', 'C7', 'Small adapters, printers and radios', 'end-c7'],
+  ['c7', 'cable', 'Tape lead, two round holes', 'C7', 'Small adapters, printers and radios', 'end-c7'],
   ['c14', 'cable', 'Three metal pins inside', 'C14', 'From a UPS to a computer or monitor', 'end-c14'],
   ['c19', 'cable', 'Large, with three slots', 'C19', 'Servers and large UPS', 'end-c19']
 ].map(([id, group, name, size, devices, img], sort) => ({ id, group, name, size, devices, img: `photos/${img}.webp`, sort, hidden: false }));
+
+// Front page sections the owner makes: a slider of products, or a picture with words. More are added in admin.
+export const rails = [{ id: 'leads', title: 'Power leads and cables', text: 'Tape leads, computer leads and laptop charger leads.', show: 'c-cables', link: 'c-cables', label: 'See all cables', img: '' }];
 
 export const faults = [
   ['Nothing happens', 'r', 'Try another wall socket first', 'Still nothing, and no light on the charger? Then it has most likely failed and needs replacing. If its light is on, the pin or the cable is the likely fault.'],

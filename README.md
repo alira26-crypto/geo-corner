@@ -23,7 +23,7 @@ Run `npm install` once. Edit `src/`, then run `node build.mjs` (it keeps `docs/c
 | `src/draw.js` | product drawings, used until a photo is added |
 
 ## Front page
-Every part comes from data and is edited in admin, Front page: order and names of the sections, slides, pins and cable ends with pictures, charger problems, questions. Products join a pin through the field "Its end".
+Every part comes from data and is edited in admin, Front page: order and names of the sections, own sections (`rails`: a product slider for any category, or words with a picture), slides, pins and cable ends with pictures, charger problems, questions. Products join a pin through the field "Its end". A category holds its own words for the match finder and the moving strip, and says which calculator uses it.
 
 The pictures `pin-*`, `end-*` and `cable-*` in `src/photos` are computer made (Blender), not photos of stock. A photo added in admin takes their place.
 
