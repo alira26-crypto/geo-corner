@@ -35,7 +35,7 @@ export const categories = [
 // Photos live in src/photos and are copied to docs/photos by the build. Text for single products goes here too.
 const shots = n => [1, 2, 3, 4].map(i => `photos/${n}-${i}.jpg`);
 const more = {
-  'adapter-12v-3-5a-110v-input': { imgs: shots('adapter-12v-3-5a'), desc: 'Output 12V 3.5A, 42W. The label says input 100 to 127V, so do not plug it straight into 220V mains. Use it with a 220V to 110V step-down converter. Ask us if you need help choosing one.' }
+  'adapter-12v-3-5a': { imgs: [2, 3, 4, 1].map(i => shots('adapter-12v-3-5a')[i - 1]), desc: 'Runs on 220V mains. Output 12V 3.5A, 42W. One photo shows the maker’s old sticker, from before the adapter was set up for 220V.' }
 };
 // Which picture in "Which end does your charger have?" a product belongs to
 const endOf = {'5.5 x 2.5 mm round': 'e5525', '4.5 x 3.0 mm, blue tip': 'e4530', '7.4 x 5.0 mm with centre pin': 'e7450', 'Square slim tip': 'esquare', 'USB-C': 'eusbc', '4.0 x 1.35 mm round': 'e4013', '5.5 x 2.1 mm round': 'e5521', 'Screw terminals': 'escrew', 'Red and black clips': 'eclips', '3.5 x 1.35 mm round': 'e3513'};
@@ -51,7 +51,7 @@ const list = [
   ['laptop-19v-2-37a', 'Laptop charger 19V 2.37A', 'laptop', 'brick', 19, 2.37, 45, '4.0 x 1.35 mm round', 'Many slim Asus laptops', 0],
   ['adapter-12v-1a', 'Router adapter 12V 1A', 'internet', 'wall', 12, 1, 12, '5.5 x 2.1 mm round', 'Routers, fibre boxes and ONTs marked 12V', 1],
   ['adapter-12v-2a', 'Router adapter 12V 2A', 'internet', 'wall', 12, 2, 24, '5.5 x 2.1 mm round', 'Larger routers and cameras marked 12V', 1],
-  ['adapter-12v-3-5a-110v-input', 'Router adapter 12V 3.5A, 110V input', 'internet', 'wall', 12, 3.5, 42, 'Round pin, US 2-pin wall plug', 'Routers and fibre boxes marked 12V, up to 3.5A. Input 100 to 127V only', 1],
+  ['adapter-12v-3-5a', 'Router adapter 12V 3.5A', 'internet', 'wall', 12, 3.5, 42, 'Round pin, 2-pin wall plug', 'Routers and fibre boxes marked 12V, up to 3.5A', 1],
   ['adapter-9v-1a', 'Router adapter 9V 1A', 'internet', 'wall', 9, 1, 9, '5.5 x 2.1 mm round', 'Routers and modems marked 9V', 0],
   ['adapter-5v-2a', 'Adapter 5V 2A', 'internet', 'wall', 5, 2, 10, '5.5 x 2.1 mm round', 'TV boxes, switches and devices marked 5V', 0],
   ['supply-12v-5a', 'LED power supply 12V 5A', 'lights', 'smps', 12, 5, 60, 'Screw terminals', '12V LED strips up to 60W', 1],
