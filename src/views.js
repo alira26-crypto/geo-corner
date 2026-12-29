@@ -142,11 +142,73 @@ var slidePic = function (x) {
 };
 var hero = function () {
   var s = S.settings, l = S.slides || [], n = l.length + 1;
-  return '<section class="show" aria-roledescription="carousel" aria-label="Geo Corner"><div class="track" id="track"><div class="hero" role="group" aria-label="1 of ' + n + '"><div class="wrap"><div class="ht"><h1>' + h(s.heroTitle) + '</h1><p>' + h(s.heroText) + '</p></div>' + finder() + '</div></div>'
+  return '<section class="show" aria-roledescription="carousel" aria-label="Geo Corner"><div class="track" id="track"><div class="hero" role="group" aria-label="1 of ' + n + '"><div class="wrap"><div class="ht"><h1>' + h(s.heroTitle) + '</h1><p>' + h(s.heroText) + '</p><p class="alt"><button class="lk" data-a="jump" data-to="pins">No label? Choose by the pin</button></p></div>' + finder() + '</div></div>'
     + l.map(function (x, i) { return '<div class="hero sl ' + h(x.ground) + '" role="group" aria-label="' + (i + 2) + ' of ' + n + '"><div class="wrap"><div class="ht"><h2>' + h(x.title) + '</h2>' + (x.text ? '<p>' + h(x.text) + '</p>' : '') + (x.link ? '<a class="btn" href="' + u(x.link) + '">' + h(x.label || 'See more') + '</a>' : '') + '</div><div class="sp">' + slidePic(x) + '</div></div></div>'; }).join('') + '</div>'
     + (l.length ? '<div class="ctl"><div><button class="ib" data-a="turn" data-by="-1" aria-label="Previous slide">' + ic('left') + '</button>' + [0].concat(l).map(function (_, i) { return '<button class="dot" data-a="slideto" data-i="' + i + '" aria-label="Slide ' + (i + 1) + '"' + (i ? '' : ' aria-current="true"') + '></button>'; }).join('') + '<button class="ib" data-a="turn" data-by="1" aria-label="Next slide">' + ic('right') + '</button>' + playBtn('slides') + '</div></div>' : '') + '</section>';
 };
 var seenRail = function (not) { var l = ME.seen.filter(function (x) { return x !== not; }).map(P).filter(Boolean).slice(0, 12); return l.length > 1 ? '<section class="wrap list">' + rail('Seen recently', l.map(card)) + '</section>' : ''; };
+
+/* Tools on the front page: people tap, slide and choose, and get a charger as the answer. */
+var tool = { pin: '', tab: 'led', m: 5, wm: 9.6, lv: 12, ah: 100, ba: '', fault: 0 };
+// [name, test on the product's pin, outer mm, inner mm, colour, shape]
+var PINS = [
+  ['5.5 x 2.5 mm', /5\.5 x 2\.5/, 5.5, 2.5], ['5.5 x 2.1 mm', /5\.5 x 2\.1/, 5.5, 2.1], ['7.4 x 5.0 mm, pin inside', /7\.4 x 5/, 7.4, 5, '', 'needle'], ['4.5 x 3.0 mm, blue tip', /4\.5 x 3.*blue/i, 4.5, 3, '#2470d8', 'needle'],
+  ['4.0 x 1.35 mm', /4\.0 x 1\.35/, 4, 1.35], ['3.5 x 1.35 mm', /3\.5 x 1\.35/, 3.5, 1.35], ['Square, slim tip', /square/i, 0, 0, '#ffc400', 'square'], ['USB-C', /usb-c/i, 0, 0, '', 'usbc'], ['Screw terminals', /screw/i, 0, 0, '', 'screw'], ['Red and black clips', /clips/i, 0, 0, '', 'clips']
+];
+var pinArt = function (x) { // every round pin is drawn to one scale, so a bigger one looks bigger
+  var c = x[4] || '#c9ced4', e = '#6d747c', k = 7.4, r = x[2] * k / 2, q = x[3] * k / 2, g;
+  if (x[5] === 'square') g = '<rect x="24" y="18" width="52" height="24" fill="' + c + '" stroke="#b88600" stroke-width="2"/><rect x="30" y="25" width="40" height="10" fill="#2b2e33"/><path d="M50 26v8" stroke="' + c + '" stroke-width="4"/>';
+  else if (x[5] === 'usbc') g = '<rect x="20" y="17" width="60" height="26" rx="13" fill="#c9ced4" stroke="' + e + '" stroke-width="2"/><rect x="27" y="23" width="46" height="14" rx="7" fill="#2b2e33"/><path d="M35 30h30" stroke="#c9ced4" stroke-width="4"/>';
+  else if (x[5] === 'screw') g = '<rect x="12" y="14" width="76" height="34" fill="#1b1d20"/>' + [27, 50, 73].map(function (X) { return '<circle cx="' + X + '" cy="31" r="9" fill="#c9ced4"/><path d="M' + (X - 7) + ' 31h14" stroke="#555" stroke-width="3"/>'; }).join('');
+  else if (x[5] === 'clips') g = '<path d="M30 8l5 24-3 20h-8l-3-20z" fill="#e3262e"/><path d="M70 8l5 24-3 20h-8l-3-20z" fill="#2b2e33"/><circle cx="28" cy="30" r="4" fill="#c9ced4"/><circle cx="70" cy="30" r="4" fill="#c9ced4"/>';
+  else g = '<circle cx="50" cy="30" r="' + r.toFixed(1) + '" fill="' + c + '" stroke="' + e + '" stroke-width="1.5"/><circle cx="50" cy="30" r="' + q.toFixed(1) + '" fill="#2b2e33"/>' + (x[5] ? '<circle cx="50" cy="30" r="3.2" fill="#e9ecef"/>' : '');
+  return '<svg viewBox="0 0 100 60" aria-hidden="true">' + g + '</svg>';
+};
+var withPin = function (x) { return S.products.filter(function (p) { return x[1].test(p.pin || '') && !sold(p); }); };
+var mini = function (p) { return '<li><a href="' + u('p-' + p.id) + '">' + img(p) + '<span>' + h(p.name) + '<small>' + h(p.fits || '') + '</small></span></a></li>'; };
+var pinResult = function () {
+  var x = PINS.filter(function (x) { return x[0] === tool.pin; })[0]; if (!x) return '<p>Tap the end that looks like yours.</p>';
+  var l = withPin(x), round = x[2] === 5.5;
+  return '<p><b>' + many(l.length, 'charger') + '</b> with ' + (x[0] === 'Red and black clips' ? 'red and black clips' : x[0] === 'Screw terminals' ? 'screw terminals' : 'this pin') + '. Check the volts too.' + (round ? ' 5.5 x 2.1 and 5.5 x 2.5 look the same from outside: only the hole is different.' : '') + '</p><ul class="minis">' + l.slice(0, 6).map(mini).join('') + '</ul>';
+};
+var pins = function () {
+  var l = PINS.filter(function (x) { return withPin(x).length; }); if (l.length < 2) return ''; if (!l.some(function (x) { return x[0] === tool.pin; })) tool.pin = '';
+  return '<section class="band alu" id="pins"><div class="wrap"><h2>Which end does your charger have?</h2><p class="lead">Round pins are drawn to the same scale.</p><div class="pinl" role="group" aria-label="Charger ends">' + l.map(function (x) { return '<button data-a="pin" data-v="' + h(x[0]) + '" aria-pressed="' + (x[0] === tool.pin) + '">' + pinArt(x) + '<span>' + x[0] + '</span></button>'; }).join('') + '</div><div class="ans" id="pin-out" aria-live="polite">' + pinResult() + '</div></div></section>';
+};
+var chips = function (k, l) { return '<div class="chips" role="group" aria-label="' + ({ wm: 'Strip brightness', lv: 'Strip volts', ba: 'Charger' })[k] + '">' + l.map(function (x) { return '<button type="button" data-a="set" data-k="' + k + '" data-v="' + h(x[0]) + '" aria-pressed="' + (String(tool[k]) === String(x[0])) + '">' + x[1] + '</button>'; }).join('') + '</div>'; };
+var slider = function (k, label, min, max, step, unit) { return '<label class="sld" for="tl-' + k + '"><span>' + label + ' <b><output id="tv-' + k + '">' + tool[k] + '</output> ' + unit + '</b></span><input type="range" id="tl-' + k + '" data-tool="' + k + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + tool[k] + '"></label>'; };
+var batts = function () { return S.products.filter(function (p) { return p.cat === 'battery' && p.a && !sold(p); }).sort(function (a, b) { return a.a - b.a; }); };
+// Watts of the strip plus a fifth to spare, then the smallest supply that covers it.
+var ledPick = function (m, wm, v) { var w = m * wm, need = Math.ceil(w * 1.2 - 1e-9); return { w: Math.round(w * 10) / 10, need: need, p: S.products.filter(function (p) { return p.cat === 'lights' && p.v === v && !sold(p) && (p.w || p.v * (p.a || 0)) >= need; }).sort(function (a, b) { return (a.w || a.v * a.a) - (b.w || b.v * b.a); })[0] }; };
+// Lead-acid: about a fifth is lost while charging, and the current should stay under a quarter of the Ah.
+var battTime = function (ah, a) { return { h: Math.max(1, Math.round(ah * 1.2 / a)), strong: a > ah * .25 + 1e-9 }; };
+var pickCard = function (p) { return '<div class="got">' + img(p) + '<div><h3>' + h(p.name) + '</h3><p>' + price(p) + '</p><div class="row"><button class="btn sm" data-a="quick" data-id="' + h(p.id) + '">Add to cart</button><a class="btn line sm" href="' + u('p-' + p.id) + '">Details</a></div></div></div>'; };
+var calcResult = function () {
+  if (tool.tab === 'led') {
+    var r = ledPick(+tool.m, +tool.wm, +tool.lv);
+    return '<p class="sum1">' + tool.m + ' m uses <b>' + r.w + 'W</b>. With some to spare you need <b>' + r.need + 'W</b>.</p>' + (r.p ? pickCard(r.p) : '<p>That is more than one supply on our list can give. Split the strip over two supplies, or ask us.</p>' + waLink('Hello Geo Corner, I have ' + tool.m + ' metres of ' + tool.lv + 'V LED strip, ' + tool.wm + 'W per metre. Which power supply do I need?', 'Ask on WhatsApp', 'sm')) + (tool.m > 5 ? '<p class="tip">Connect every 5 metres of strip to the supply on its own, or the far end gets dim.</p>' : '');
+  }
+  var l = batts(), p = l.filter(function (p) { return p.id === tool.ba; })[0] || l[0]; if (!p) return ''; var t = battTime(+tool.ah, p.a);
+  return '<p class="sum1">An empty ' + tool.ah + ' Ah battery takes about <b>' + (t.h > 48 ? Math.round(t.h / 24) + ' days' : many(t.h, 'hour')) + '</b> at ' + p.a + 'A.</p>' + (t.strong ? '<p class="tip">' + p.a + 'A is strong for a battery this small. Look for about ' + Math.max(1, Math.floor(tool.ah / 4)) + 'A or less, and check the battery label.</p>' : '') + pickCard(p) + '<p class="tip">This is a guide for 12V lead-acid batteries. An old battery can take longer.</p>';
+};
+var calcForm = function () {
+  if (tool.tab === 'led') return slider('m', 'Length of your strip', 1, 40, 1, 'm') + '<div><b class="lb">Brightness on the reel</b>' + chips('wm', [[4.8, '4.8 W per m'], [9.6, '9.6 W per m'], [14.4, '14.4 W per m'], [19.2, '19.2 W per m']]) + '</div><div><b class="lb">Strip volts</b>' + chips('lv', [[12, '12V'], [24, '24V']]) + '</div>';
+  var l = batts(); if (!l.some(function (p) { return p.id === tool.ba; })) tool.ba = (l[0] || {}).id; return slider('ah', 'Size of your battery', 20, 250, 5, 'Ah') + '<div><b class="lb">Charger</b>' + chips('ba', l.map(function (p) { return [p.id, p.a + 'A']; })) + '</div>';
+};
+var calcs = function () {
+  var a = S.products.some(function (p) { return p.cat === 'lights' && p.v; }), b = batts().length; if (!a && !b) return ''; if (!a) tool.tab = 'batt'; if (!b) tool.tab = 'led';
+  return '<section class="band ink" id="calc"><div class="wrap"><h2>Work out what you need</h2>' + (a && b ? '<div class="tabs" role="group" aria-label="Calculator">' + [['led', 'LED strip'], ['batt', 'Battery charging time']].map(function (t) { return '<button data-a="calc" data-v="' + t[0] + '" aria-pressed="' + (tool.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') + '<div class="calc"><div class="cf" id="calc-form">' + calcForm() + '</div><div class="cr" id="calc-out" aria-live="polite">' + calcResult() + '</div></div></div></section>';
+};
+var FAULTS = [
+  ['Nothing happens', 'r', 'Try another wall socket first', 'Still nothing, and no light on the charger? Then it has most likely failed and needs replacing. If its light is on, the pin or the cable is the likely fault.'],
+  ['It charges only when I hold the cable', 'r', 'The wire is broken inside', 'This is usually close to the pin. Stop using it, because a loose wire can spark. Replace the charger.'],
+  ['It gets very hot', 'r', 'Unplug it and let it cool', 'Warm is normal. Too hot to hold is not. A charger with too few amps runs hot, so compare its amps with the label on your device.'],
+  ['The device says slow or not charging', 'a', 'Compare the watts', 'The charger may give fewer watts than the device needs. Look for the watts, or volts and amps, on the label of the device.'],
+  ['It buzzes or smells burnt', 'r', 'Switch the socket off now', 'Unplug it and do not use it again, even if it still works. Bring it to the shop, or send us a photo of its label, and we will match a new one.']
+];
+var faultOut = function () { var x = FAULTS[tool.fault]; return '<i class="led ' + x[1] + '"></i><h3>' + x[2] + '</h3><p>' + x[3] + '</p><div class="row"><button class="btn sm" data-a="jump" data-to="m-v">Match a new charger</button>' + waLink('Hello Geo Corner, my charger has a problem: ' + x[0].toLowerCase() + '. I am sending a photo of its label.', 'Ask on WhatsApp', 'line sm') + '</div>'; };
+var faults = function () { return '<section class="wrap flt" id="faults"><h2>What is your old charger doing?</h2><div><div class="fl" role="group" aria-label="Problems">' + FAULTS.map(function (x, i) { return '<button data-a="fault" data-v="' + i + '" aria-pressed="' + (i === tool.fault) + '">' + x[0] + '</button>'; }).join('') + '</div><div class="fo" id="fault-out" aria-live="polite">' + faultOut() + '</div></div></section>'; };
+var askModel = function () { return '<div><h2>Cannot read the label?</h2><p>Tell us the device. We find the charger and reply on WhatsApp.</p><form data-f="model" class="form" novalidate><label for="md-t">Device and model<input id="md-t" name="text" maxlength="120" autocomplete="off" placeholder="HP 15-dw1000 laptop"></label><button class="btn">' + ic('chat') + 'Ask on WhatsApp</button></form></div>'; };
 
 var V = {
   home: function () {
@@ -154,8 +216,8 @@ var V = {
     return hero()
       + '<section class="wrap kinds"><h2>What do you need to power?</h2><div>' + S.categories.map(function (c) { var p = S.products.find(function (p) { return p.cat === c.id && p.featured; }) || S.products.find(function (p) { return p.cat === c.id; }) || { art: c.art, name: c.name }; return '<a href="' + u('c-' + c.id) + '">' + (c.img ? '<img src="' + h(c.img) + '" alt="" loading="lazy" width="400" height="400">' : Art.svg(Object.assign({}, p, { art: c.art }), c.name)) + '<h3>' + h(c.name) + '</h3><p>' + h(c.text) + '</p></a>'; }).join('') + '</div></section>'
       + (sale.length ? '<section class="wrap list">' + rail('On sale', sale.slice(0, 12).map(card)) + '</section>' : '')
-      + (top.length ? '<section class="wrap list">' + rail('Common sizes', top.slice(0, 16).map(card), '<a href="' + u('shop') + '">See all ' + S.products.length + '</a>', true) + '</section>' : '')
-      + checks() + '<section class="wrap trk"><div><h2>Where is my order?</h2><p>Enter the order number we gave you.</p></div>' + trackForm() + '</section>'
+      + (top.length ? '<section class="wrap list">' + rail('Pick your charger', top.slice(0, 16).map(card), '<a href="' + u('shop') + '">See all ' + S.products.length + '</a>', true) + '</section>' : '')
+      + pins() + checks() + calcs() + faults() + '<section class="band alu"><div class="wrap duo">' + askModel() + '<div><h2>Where is my order?</h2><p>Enter the order number we gave you.</p>' + trackForm() + '</div></div></section>'
       + (S.reviews.length ? '<section class="wrap list">' + rail('What customers say', S.reviews.slice().sort(function (a, b) { return b.at - a.at; }).slice(0, 12).map(rev)) + '</section>' : '') + seenRail() + visit();
   },
   shop: function (cat) {

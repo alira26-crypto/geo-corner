@@ -80,3 +80,11 @@ test('front page slides: owner edits, customers see only the shown ones', () => 
   const g = ready(); assert.equal(g.ok('shop').slides.length, 3); g.a('save', { kind: 'slides', id: 'led', data: { title: 'Sale', link: 'c-lights', ground: 'ink', hidden: true } }); assert.equal(g.ok('shop').slides.length, 2);
   assert.equal(g.call('save', { token: g.token, kind: 'slides', id: 'x', data: { title: 'A', link: 'javascript:alert(1)' } }).field, 'link'); assert.equal(g.call('save', { token: g.token, kind: 'slides', id: 'x', data: {} }).field, 'title'); g.a('del', { kind: 'slides', id: 'router' }); assert.equal(g.ok('shop').slides.length, 1);
 });
+test('front page calculators pick a safe size', () => {
+  const ctx = vm.createContext({ console }); vm.runInContext(['core', 'draw', 'views'].map(f => fs.readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8')).join('\n').replace(/^if \(typeof module.*$/gm, ''), ctx);
+  ctx.X = SEED; vm.runInContext('S={settings:X.settings,categories:X.categories,products:X.products,slides:[],reviews:[]}', ctx); const led = (...a) => ctx.ledPick(...a);
+  assert.equal(led(5, 9.6, 12).p.id, 'supply-12v-5a'); assert.equal(led(6, 9.6, 12).p.id, 'supply-12v-10a'); assert.equal(led(5, 9.6, 24).p.id, 'supply-24v-5a'); assert.equal(led(40, 19.2, 12).p, undefined);
+  for (let m = 1; m <= 40; m++) for (const w of [4.8, 9.6, 14.4, 19.2]) for (const v of [12, 24]) { const r = led(m, w, v); if (r.p) { assert.ok(r.p.w >= m * w * 1.19); assert.equal(r.p.v, v); } }
+  assert.equal(ctx.battTime(100, 10).h, 12); assert.equal(ctx.battTime(100, 10).strong, false); assert.equal(ctx.battTime(20, 10).strong, true);
+  for (const x of ctx.PINS) assert.ok(ctx.withPin(x).length, x[0]);
+});

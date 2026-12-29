@@ -39,7 +39,7 @@ const phoneRule = v => /^(0092|92|0)?3\d{9}$/.test(v.replace(/[\s()+-]/g, '')) ?
 const noRule = v => /[a-z0-9]{4,}/i.test(v.replace(/^\s*gc[\s-]*/i, '')) ? '' : 'Please enter the number from your order, such as GC-1001.';
 const RULES = {
   order: { name: v => letters(v) < 3 ? 'Please enter your full name.' : '', phone: phoneRule, city: v => letters(v) < 3 ? 'Please enter your city.' : '', address: v => !v.trim() ? 'Please enter your full address.' : v.trim().length < 10 ? 'Please enter the full address: house, street and area.' : '' },
-  track: { no: noRule, phone: phoneRule }, message: { phone: phoneRule, text: v => v.trim().length < 3 ? 'Please write your message.' : '' }, review: { text: v => v.trim().length < 3 ? 'Please write a few words.' : '' }
+  track: { no: noRule, phone: phoneRule }, model: { text: v => v.trim().length < 3 ? 'Please write the device and its model.' : '' }, message: { phone: phoneRule, text: v => v.trim().length < 3 ? 'Please write your message.' : '' }, review: { text: v => v.trim().length < 3 ? 'Please write a few words.' : '' }
 };
 const ruleOf = el => RULES[el.form?.dataset.f]?.[el.name];
 function check(fm) { let first; for (const k in RULES[fm.dataset.f] || {}) { const el = fm.elements[k]; if (!el?.id) continue; const m = RULES[fm.dataset.f][k](el.value, fm); mark(el, m); if (m) first ??= el; } if (first) { first.focus(); first.scrollIntoView({ block: 'center' }); } return !first; }
@@ -57,7 +57,7 @@ function draw() {
   if (r.startsWith('p-') && cur.id !== r.slice(2)) { cur = { ...cur, id: r.slice(2), qty: 1 }; if (P(cur.id)) count('ViewContent', { content_ids: [cur.id], content_type: 'product' }); }
   if (last !== r && !moved && !r.startsWith('c-') && r !== 'shop') f = { ...F0 };
   document.body.className = ''; $('#app').innerHTML = header(r) + `<main id="main" tabindex="-1">${viewOf(r, no)}</main>` + footer();
-  document.title = titleOf(r); sliders();
+  document.title = titleOf(r); sliders(); fills();
   if (r.startsWith('p-') && P(cur.id) && ME.seen[0] !== cur.id) { ME.seen = [cur.id, ...ME.seen.filter(x => x !== cur.id)].slice(0, 13); box.set('seen', ME.seen); }
   if (last !== r) { shut(); if (last !== undefined) { scrollTo(0, moved ? 0 : spots[r] || 0); if (moved) $('#main').focus({ preventScroll: true }); } moved = false; }
   last = r;
@@ -91,6 +91,12 @@ function sliders() {
 }
 let wide = innerWidth; addEventListener('resize', () => { const t = $('#track'); if (t && innerWidth !== wide) { const n = Math.round(t.scrollLeft / wide); wide = innerWidth; t.style.scrollBehavior = 'auto'; t.scrollLeft = n * t.clientWidth; } });
 
+/* ---------- tools ---------- */
+// On a phone the answer can sit under the fold: bring it up, but only when it cannot be seen.
+const near = s => { const e = $(s), b = e.getBoundingClientRect(); if (b.top > innerHeight - 120) e.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' }); };
+const fill = r => r.style.setProperty('--p', (r.value - r.min) / (r.max - r.min) * 100 + '%'), fills = () => $$('[data-tool]').forEach(fill);
+document.addEventListener('input', e => { const r = e.target, k = r.dataset?.tool; if (!k) return; tool[k] = +r.value; fill(r); $('#tv-' + k).textContent = r.value; $('#calc-out').innerHTML = calcResult(); });
+
 /* ---------- cart ---------- */
 const cartSave = () => { box.set('cart', ME.cart); ME.coupon = null; const n = ME.cart.reduce((a, i) => a + i.qty, 0), b = $('#cn'); if (b) { b.textContent = n; b.hidden = !n; b.parentElement.setAttribute('aria-label', 'Cart, ' + many(n, 'item')); } };
 function add(id, qty) {
@@ -109,7 +115,13 @@ function drawCart() {
   const s = $('.sheet.cart'); s ? s.innerHTML = body : openLayer(body, 'cart');
 }
 
+const press = (b, sel) => $$(sel).forEach(x => x.setAttribute('aria-pressed', x === b));
 const A = {
+  pin(b) { tool.pin = b.dataset.v; press(b, '.pinl button'); $('#pin-out').innerHTML = pinResult(); near('#pin-out'); },
+  calc(b) { tool.tab = b.dataset.v; press(b, '[data-a=calc]'); $('#calc-form').innerHTML = calcForm(); fills(); $('#calc-out').innerHTML = calcResult(); },
+  set(b) { tool[b.dataset.k] = b.dataset.v; press(b, `[data-a=set][data-k=${b.dataset.k}]`); $('#calc-out').innerHTML = calcResult(); },
+  fault(b) { tool.fault = +b.dataset.v; press(b, '[data-a=fault]'); $('#fault-out').innerHTML = faultOut(); near('#fault-out'); },
+  jump(b) { const e = document.getElementById(b.dataset.to); if (b.dataset.to === 'm-v') { hold($('#track'), 6e4); $('#track').scrollLeft = 0; scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' }); setTimeout(() => e.focus({ preventScroll: true }), calm ? 0 : 600); } else { e.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); $('button', e)?.focus({ preventScroll: true }); } },
   shut, cart: drawCart, skip() { $('#main').focus(); },
   quick(b) { if (add(b.dataset.id, 1)) drawCart(); }, add() { if (add(cur.id, cur.qty)) drawCart(); }, now() { if (ME.cart.some(x => x.id === cur.id) || add(cur.id, cur.qty)) go('checkout'); },
   q(b) { const p = P(cur.id), n = cur.qty + +b.dataset.by; if (n < 1) return; if (p.stock != null && n > p.stock) return toast(`We have only ${p.stock} of these in stock.`, true); cur.qty = Math.min(500, n); $('#qty').textContent = cur.qty; },
@@ -155,6 +167,7 @@ const F = {
     } catch (e) { b.disabled = false; b.innerHTML = was; oops(e); }
   },
   track(d, fm) { if (route() !== 'track') { go('track'); $('#t-no').value = d.no; $('#t-phone').value = d.phone; fm = $('[data-f=track]'); } return lookup(d.no, d.phone, $('.btn', fm)); },
+  model(d) { const a = document.createElement('a'); a.href = wa(`Hello Geo Corner, which charger do I need for this device? ${d.text.trim()}`); a.target = '_blank'; a.rel = 'noopener'; a.click(); },
   async message(d, fm) { const b = $('.btn', fm); b.disabled = true; try { await api('message', d); fm.reset(); toast('We have your message and will reply soon.'); } catch (e) { oops(e); } b.disabled = false; },
   async review(d, fm) { if (!d.stars) return toast('Please choose 1 to 5 stars.', true); const b = $('.btn', fm); b.disabled = true; try { await api('review', { ...d, no: fm.dataset.no, phone: fm.dataset.ph, product: fm.dataset.id }); shut(); toast('Thank you. Your review shows here once we have read it.'); } catch (e) { b.disabled = false; oops(e); } }
 };
