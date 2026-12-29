@@ -1,7 +1,7 @@
 // node --test tests/*.mjs      Runs the shop rules, and the real backend/Code.gs against stand-ins for Google's services.
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import vm from 'node:vm'; import crypto from 'node:crypto';
 import * as seed from '../src/shop-data.mjs';
-const SEED = JSON.parse(JSON.stringify({ settings: seed.settings, categories: seed.categories, products: seed.products, slides: seed.slides }));
+const SEED = JSON.parse(JSON.stringify({ settings: seed.settings, categories: seed.categories, products: seed.products, slides: seed.slides, ends: seed.ends, faults: seed.faults, faqs: seed.faqs }));
 function google() {
   const props = {}, cache = {}, mail = [], files = [], sheets = {};
   const sheet = name => sheets[name] ??= { name, g: [], getLastRow() { return this.g.length; }, setFrozenRows() {}, hideColumns() {}, setColumnWidth() {}, deleteRow(n) { this.g.splice(n - 1, 1); },
@@ -75,16 +75,25 @@ test('the public shop never shows cost, hidden items or account numbers', () => 
   const t = JSON.stringify(g.ok('shop')); assert.ok(!t.includes('777') && !t.includes('torch-6v') && !t.includes('PK00TEST')); assert.equal(g.ok('order', { ...who, pay: 'bank', items: item }).payInfo.no, 'PK00TEST'); assert.ok(g.call('order', { ...who, items: [{ id: 'torch-6v', qty: 1 }] }).error);
 });
 test('charger match rule', () => { const { fits } = google().ctx, b = { v: 19.5, a: 3.33, art: 'brick' }; assert.ok(fits(b, 19, 3)); assert.ok(!fits(b, 19, 3.42)); assert.ok(!fits(b, 18.5, 3)); assert.ok(!fits(b, 20, 3)); assert.ok(!fits({ v: 12, a: 5, art: 'smps' }, 12.5, 1)); assert.ok(!fits({ v: 48, a: null }, 48, 2)); });
-test('every product on the list is sound', () => { const ids = new Set(); for (const p of seed.products) { assert.ok(!ids.has(p.id)); ids.add(p.id); assert.ok(seed.categories.some(c => c.id === p.cat)); assert.equal(p.price, null); if (p.w && p.a) assert.ok(Math.abs(p.v * p.a - p.w) / p.w < .03, p.id); } });
+test('every product on the list is sound', () => { const ids = new Set(); for (const p of seed.products) { assert.ok(!ids.has(p.id)); ids.add(p.id); assert.ok(seed.categories.some(c => c.id === p.cat)); assert.equal(p.price, null); if (p.v && p.w && p.a) assert.ok(Math.abs(p.v * p.a - p.w) / p.w < .03, p.id); } });
 test('front page slides: owner edits, customers see only the shown ones', () => {
   const g = ready(); assert.equal(g.ok('shop').slides.length, 3); g.a('save', { kind: 'slides', id: 'led', data: { title: 'Sale', link: 'c-lights', ground: 'ink', hidden: true } }); assert.equal(g.ok('shop').slides.length, 2);
   assert.equal(g.call('save', { token: g.token, kind: 'slides', id: 'x', data: { title: 'A', link: 'javascript:alert(1)' } }).field, 'link'); assert.equal(g.call('save', { token: g.token, kind: 'slides', id: 'x', data: {} }).field, 'title'); g.a('del', { kind: 'slides', id: 'router' }); assert.equal(g.ok('shop').slides.length, 1);
 });
 test('front page calculators pick a safe size', () => {
   const ctx = vm.createContext({ console }); vm.runInContext(['core', 'draw', 'views'].map(f => fs.readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8')).join('\n').replace(/^if \(typeof module.*$/gm, ''), ctx);
-  ctx.X = SEED; vm.runInContext('S={settings:X.settings,categories:X.categories,products:X.products,slides:[],reviews:[]}', ctx); const led = (...a) => ctx.ledPick(...a);
+  ctx.X = SEED; vm.runInContext('S={settings:X.settings,categories:X.categories,products:X.products,slides:[],ends:X.ends,faults:X.faults,faqs:[],reviews:[]}', ctx); const led = (...a) => ctx.ledPick(...a);
   assert.equal(led(5, 9.6, 12).p.id, 'supply-12v-5a'); assert.equal(led(6, 9.6, 12).p.id, 'supply-12v-10a'); assert.equal(led(5, 9.6, 24).p.id, 'supply-24v-5a'); assert.equal(led(40, 19.2, 12).p, undefined);
   for (let m = 1; m <= 40; m++) for (const w of [4.8, 9.6, 14.4, 19.2]) for (const v of [12, 24]) { const r = led(m, w, v); if (r.p) { assert.ok(r.p.w >= m * w * 1.19); assert.equal(r.p.v, v); } }
   assert.equal(ctx.battTime(100, 10).h, 12); assert.equal(ctx.battTime(100, 10).strong, false); assert.equal(ctx.battTime(20, 10).strong, true);
-  for (const x of ctx.PINS) assert.ok(ctx.withPin(x).length, x[0]);
+  for (const e of SEED.ends) assert.ok(ctx.withEnd(e.id).length, e.id);
+});
+test('front page parts: owner changes them, bad ones are refused', () => {
+  const g = ready(), t = g.token, bad = (kind, data) => g.call('save', { token: t, kind, id: 'n1', data }).field; assert.equal(g.ok('shop').ends.length, 15); assert.equal(g.ok('shop').faults.length, 5);
+  assert.equal(bad('ends', {}), 'name'); assert.equal(bad('faults', { title: 'x' }), 'heading'); assert.equal(bad('faqs', { q: 'x' }), 'a'); assert.match(g.call('del', { token: t, kind: 'ends', id: 'c13' }).error, /use this end/);
+  g.a('save', { kind: 'ends', id: 'new1', data: { name: 'Oval pin', group: 'pin', img: 'javascript:x' } }); const e = g.ok('shop').ends.find(e => e.id === 'new1'); assert.equal(e.name, 'Oval pin'); assert.equal(e.img, ''); g.a('del', { kind: 'ends', id: 'new1' });
+  g.a('save', { kind: 'faqs', id: 'q1', data: { q: 'Warranty?', a: 'Ask us.' } }); assert.equal(g.ok('shop').faqs[0].q, 'Warranty?');
+  g.a('save', { kind: 'settings', data: { sections: [{ id: 'calc', on: true, title: 'My tools' }, { id: 'calc', on: false }, { id: 'evil', on: true }, { id: 'spot', on: false }], ledWatts: '5, 10', ledSpare: 30, checks: [['A', 'B'], ['', 'x']] } });
+  const s = g.ok('shop').settings; assert.deepEqual(s.sections.map(x => x.id), ['calc', 'spot']); assert.deepEqual(s.ledWatts, [5, 10]); assert.equal(s.ledSpare, 30); assert.deepEqual(s.checks, [['A', 'B']]); assert.equal(s.phone, SEED.settings.phone); assert.equal(g.call('save', { token: t, kind: 'settings', data: { ledWatts: 'abc' } }).field, 'ledWatts');
+  const p = g.a('all').products.find(p => p.id === 'cable-computer-c13'); const x = g.a('save', { kind: 'products', id: p.id, data: { ...p, rows: [['Length', '1.5 m'], ['', 'no'], 'bad'] } }); assert.deepEqual(x.rows, [['Length', '1.5 m']]); assert.equal(x.imgs[0], 'photos/cable-c13.webp');
 });

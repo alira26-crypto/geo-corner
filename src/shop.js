@@ -56,7 +56,11 @@ function draw() {
   if (r === 'admin') return openAdmin();
   if (r.startsWith('p-') && cur.id !== r.slice(2)) { cur = { ...cur, id: r.slice(2), qty: 1 }; if (P(cur.id)) count('ViewContent', { content_ids: [cur.id], content_type: 'product' }); }
   if (last !== r && !moved && !r.startsWith('c-') && r !== 'shop') f = { ...F0 };
-  document.body.className = ''; $('#app').innerHTML = header(r) + `<main id="main" tabindex="-1">${viewOf(r, no)}</main>` + footer();
+  document.body.className = '';
+  // The page arrives ready made. On a first visit it is already right, so it is kept instead of drawn again.
+  const made = last === undefined && !LIVE && !ME.note && !calm && !no && !location.search && !ME.cart.length && !ME.saved.length && !ME.seen.length && !ME.mine.length && !Object.keys(ME.draft).length && $('#main') && document.querySelector('link[rel=canonical]')?.href === ORIGIN + u(r);
+  if (made) { const o = openNow(); $$('.now').forEach(x => x.innerHTML = nowTag(o)); }
+  else $('#app').innerHTML = header(r) + `<main id="main" tabindex="-1">${viewOf(r, no)}</main>` + footer();
   document.title = titleOf(r); sliders(); fills();
   if (r.startsWith('p-') && P(cur.id) && ME.seen[0] !== cur.id) { ME.seen = [cur.id, ...ME.seen.filter(x => x !== cur.id)].slice(0, 13); box.set('seen', ME.seen); }
   if (last !== r) { shut(); if (last !== undefined) { scrollTo(0, moved ? 0 : spots[r] || 0); if (moved) $('#main').focus({ preventScroll: true }); } moved = false; }
@@ -154,7 +158,8 @@ function drawCart() {
 
 const press = (b, sel) => $$(sel).forEach(x => x.setAttribute('aria-pressed', x === b));
 const A = {
-  pin(b) { tool.pin = b.dataset.v; press(b, '.pinl button'); $('#pin-out').innerHTML = pinResult(); near('#pin-out'); },
+  pin(b) { tool.pin = b.dataset.v; press(b, '.pinl button'); $('#pin-out').innerHTML = endResult(); near('#pin-out'); },
+  ends(b) { tool.ends = b.dataset.v; tool.pin = ''; press(b, '[data-a=ends]'); $('#pinl').innerHTML = endTiles(); $('#pin-out').innerHTML = ''; },
   calc(b) { tool.tab = b.dataset.v; press(b, '[data-a=calc]'); $('#calc-form').innerHTML = calcForm(); fills(); $('#calc-out').innerHTML = calcResult(); },
   set(b) { tool[b.dataset.k] = b.dataset.v; press(b, `[data-a=set][data-k=${b.dataset.k}]`); $('#calc-out').innerHTML = calcResult(); },
   fault(b) { tool.fault = +b.dataset.v; press(b, '[data-a=fault]'); $('#fault-out').innerHTML = faultOut(); near('#fault-out'); },
@@ -254,5 +259,5 @@ async function load() {
 }
 S = LIVE ? box.get('shop') || local({ op: 'shop' }) : local({ op: 'shop' });
 S.settings.hasCodes = !LIVE && deviceDb.list('coupons').length > 0;
-if (!LIVE && ['settings', 'categories', 'products', 'coupons', 'slides'].some(k => Object.keys(deviceDb.own(k)).length)) ME.note = `<p class="note">You changed the shop on this device. Customers do not see it yet. <a href="${u('admin')}">Open admin</a></p>`;
+if (!LIVE && ['settings', 'categories', 'products', 'coupons', 'slides', 'ends', 'faults', 'faqs'].some(k => Object.keys(deviceDb.own(k)).length)) ME.note = `<p class="note">You changed the shop on this device. Customers do not see it yet. <a href="${u('admin')}">Open admin</a></p>`;
 ME.cart = ME.cart.filter(i => P(i.id) && i.qty > 0); draw(); pixels(); if (LIVE) load().catch(() => {});
