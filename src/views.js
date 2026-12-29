@@ -41,7 +41,7 @@ var heart = function (p) { var on = ME.saved.indexOf(p.id) > -1; return '<button
 var stars = function (n) { var t = ''; for (var i = 1; i <= 5; i++) t += '<i class="' + (i <= Math.round(n) ? 'on' : '') + '">' + ic('star') + '</i>'; return '<span class="stars" role="img" aria-label="' + Math.round(n * 10) / 10 + ' out of 5 stars">' + t + '</span>'; };
 var card = function (p, tag) {
   var x = priceOf(p), off = x[1] > x[0] ? (p.discType === 'fixed' ? rs(p.disc) + ' off' : p.disc + '% off') : ''; tag = typeof tag === 'string' ? tag : 'h3';
-  return '<article class="card' + (sold(p) ? ' out' : '') + '"><a href="' + u('p-' + p.id) + '"><div class="pic">' + img(p) + (sold(p) ? '<b class="flag">Sold out</b>' : off ? '<b class="flag">' + off + '</b>' : '') + '</div><' + tag + '>' + h(p.name) + '</' + tag + '><p class="fit">' + h(p.fits || p.pin) + '</p><p>' + price(p) + '</p></a>' + heart(p) + (sold(p) ? '' : '<button class="btn line sm" data-a="quick" data-id="' + h(p.id) + '" aria-label="Add ' + h(p.name) + ' to cart">Add to cart</button>') + '</article>';
+  return '<article class="card' + (sold(p) ? ' out' : '') + '"><a href="' + u('p-' + p.id) + '"><div class="pic">' + img(p) + (sold(p) ? '<b class="flag">Sold out</b>' : off ? '<b class="flag">' + off + '</b>' : '') + '</div><' + tag + '>' + h(p.name) + '</' + tag + '><p class="fit">' + h(p.fits || p.pin) + '</p><p>' + price(p) + '</p></a>' + heart(p) + (sold(p) ? '' : '<button class="btn line sm" data-a="quick" data-id="' + h(p.id) + '" aria-label="Add to cart: ' + h(p.name) + '">Add to cart</button>') + '</article>';
 };
 var matches = function (cat, v, a) { return S.products.filter(function (p) { return (!cat || p.cat === cat) && !sold(p) && fits(p, +v || 0, +a || 0); }).sort(function (x, y) { return Math.abs(x.v - v) - Math.abs(y.v - v) || (x.a || 0) - (y.a || 0); }); };
 var many = function (n, w) { return n + ' ' + (n === 1 ? w : w + 's'); };
@@ -50,7 +50,7 @@ var header = function (r) {
   var n = ME.cart.reduce(function (a, i) { return a + i.qty; }, 0), o = openNow(), s = S.settings;
   return '<a class="skip" href="#main" data-a="skip">Skip to the chargers</a>' + (ME.note || '') + (s.announce ? '<p class="news">' + h(s.announce) + '</p>' : '')
     + '<header class="top"><div class="wrap"><a class="brand" href="' + u() + '">' + logo() + '</a><form class="find" data-f="find" role="search"><input id="q" name="q" type="search" placeholder="Search 19V 3.42A, router, scooty" aria-label="Search by number or device" value="' + h(f.q) + '"><button aria-label="Search">' + ic('search') + '</button></form>'
-    + '<a class="tl" href="' + u('track') + '">' + ic('truck') + '<span>Track order</span></a><a class="tl" href="' + u('saved') + '">' + ic('heart') + '<span>Saved</span></a><button class="tl" data-a="cart" aria-label="Cart, ' + many(n, 'item') + '">' + ic('cart') + '<span>Cart</span><b id="cn"' + (n ? '' : ' hidden') + '>' + n + '</b></button></div>'
+    + '<a class="tl" aria-label="Track order" href="' + u('track') + '">' + ic('truck') + '<span>Track order</span></a><a class="tl" aria-label="Saved" href="' + u('saved') + '">' + ic('heart') + '<span>Saved</span></a><button class="tl" data-a="cart" aria-label="Cart, ' + many(n, 'item') + '">' + ic('cart') + '<span>Cart</span><b id="cn"' + (n ? '' : ' hidden') + '>' + n + '</b></button></div>'
     + '<nav aria-label="Kinds of charger"><div class="wrap"><a href="' + u('shop') + '"' + (r === 'shop' ? ' aria-current="page"' : '') + '>All</a>' + S.categories.map(function (c) { return '<a href="' + u('c-' + c.id) + '"' + (r === 'c-' + c.id ? ' aria-current="page"' : '') + '>' + h(c.name) + '</a>'; }).join('') + '<span class="now" id="now">' + nowTag(o) + '</span></div></nav></header>';
 };
 var nowTag = function (o) { return o ? '<i class="led ' + (o.on ? 'g' : 'r') + '"></i>' + o.text : ''; };
@@ -210,13 +210,43 @@ var faultOut = function () { var x = FAULTS[tool.fault]; return '<i class="led '
 var faults = function () { return '<section class="wrap flt" id="faults"><h2>What is your old charger doing?</h2><div><div class="fl" role="group" aria-label="Problems">' + FAULTS.map(function (x, i) { return '<button data-a="fault" data-v="' + i + '" aria-pressed="' + (i === tool.fault) + '">' + x[0] + '</button>'; }).join('') + '</div><div class="fo" id="fault-out" aria-live="polite">' + faultOut() + '</div></div></section>'; };
 var askModel = function () { return '<div><h2>Cannot read the label?</h2><p>Tell us the device. We find the charger and reply on WhatsApp.</p><form data-f="model" class="form" novalidate><label for="md-t">Device and model<input id="md-t" name="text" maxlength="120" autocomplete="off" placeholder="HP 15-dw1000 laptop"></label><button class="btn">' + ic('chat') + 'Ask on WhatsApp</button></form></div>'; };
 
+/* Sizes that run past under the front slider. The second copy only fills the loop. */
+var ticker = function () {
+  var l = S.products.filter(function (p) { return !sold(p) && p.v; }); if (l.length < 8) return '';
+  var one = function (dup) { return '<ul' + (dup ? ' aria-hidden="true"' : '') + '>' + l.map(function (p) { return '<li><a href="' + u('p-' + p.id) + '"' + (dup ? ' tabindex="-1"' : '') + '><b>' + spec(p).slice(0, 2).join(' ') + '</b> ' + h(({ laptop: 'laptop', internet: 'router', lights: 'LED', battery: 'battery', scooty: 'scooty', torch: 'torch' })[p.cat] || (Cat(p.cat) || {}).name) + '</a></li>'; }).join('') + '</ul>'; };
+  return '<nav class="tick" aria-label="All sizes"><div>' + one() + one(1) + '</div></nav>';
+};
+/* Spotlight: chargers turn past in a row and the one in the middle can be bought. */
+var flowList = function () { var l = [], c = S.categories, i, j; for (i = 0; i < 2; i++) for (j = 0; j < c.length; j++) { var x = S.products.filter(function (p) { return p.cat === c[j].id && p.featured && !sold(p); })[i]; if (x) l.push(x); } return l.slice(0, 9); };
+var flowInfo = function (p) { return '<h3>' + h(p.name) + '</h3><p>' + h(p.fits || p.pin) + '</p><p>' + price(p) + '</p><div class="row"><button class="btn" data-a="quick" data-id="' + h(p.id) + '">Add to cart</button><a class="btn line" href="' + u('p-' + p.id) + '">Details</a></div>'; };
+var spot = function () {
+  var l = flowList(); if (l.length < 5) return '';
+  return '<section class="spot" aria-roledescription="carousel" aria-label="In the spotlight"><div class="wrap"><h2>In the spotlight</h2></div><div class="flow" id="flow">' + l.map(function (p, i) { return '<button data-a="flowpick" data-i="' + i + '" data-id="' + h(p.id) + '" aria-label="' + h(p.name) + '">' + img(p) + '</button>'; }).join('') + '</div><div class="fbar"><button class="ib" data-a="flow" data-by="-1" aria-label="Previous charger">' + ic('left') + '</button><div class="fi" id="flow-info">' + flowInfo(l[Math.min(2, l.length - 1)]) + '</div><button class="ib" data-a="flow" data-by="1" aria-label="Next charger">' + ic('right') + '</button></div><div class="fplay">' + playBtn('spotlight') + '</div></section>';
+};
+/* One carousel, all kinds: the buttons above it change what is inside. */
+var pickCat = '', pickItems = function () { return S.products.filter(function (p) { return !sold(p) && (pickCat ? p.cat === pickCat : p.featured); }).slice(0, 16).map(card).join(''); };
+var picks = function () {
+  if (pickCat && !Cat(pickCat)) pickCat = '';
+  return '<section class="wrap list" id="pick">' + rail('Pick your charger', [pickItems()], '<a href="' + u('shop') + '">See all ' + S.products.length + '</a>', true).replace('<div class="rail"', '<div class="kchips" role="group" aria-label="Kind of charger">' + [{ id: '', name: 'Favourites' }].concat(S.categories).map(function (c) { return '<button data-a="railcat" data-v="' + h(c.id) + '" aria-pressed="' + (c.id === pickCat) + '">' + h(c.name) + '</button>'; }).join('') + '</div><div class="rail"') + '</section>';
+};
+var kindTile = function (c) { var p = S.products.find(function (p) { return p.cat === c.id && p.featured; }) || S.products.find(function (p) { return p.cat === c.id; }) || { art: c.art, name: c.name }; return '<a href="' + u('c-' + c.id) + '">' + (c.img ? '<img src="' + h(c.img) + '" alt="" loading="lazy" width="400" height="400">' : Art.svg(Object.assign({}, p, { art: c.art }), c.name)) + '<h3>' + h(c.name) + '</h3><p>' + h(c.text) + '</p></a>'; };
+// Short buying help on each category page
+var GUIDE = {
+  laptop: ['How to choose a laptop charger', 'Read the OUTPUT line on your old charger. Volts must be the same, amps the same or more, and the pin must match. Dell and HP chargers with a pin inside the tip are not the same as plain round ones, so compare the tip closely.'],
+  internet: ['How to choose a router or ONT adapter', 'Most routers and fibre boxes need 12V, and some need 9V or 5V. The number is printed under the device. A higher voltage can damage it, while an adapter with more amps is safe.'],
+  lights: ['How to choose an LED power supply', 'Multiply the length of the strip by its watts per metre and add a fifth. Choose a 12V supply for a 12V strip and a 24V supply for a 24V strip. Join strips longer than 5 metres in separate runs.'],
+  battery: ['How to choose a battery charger', 'Match the charger to the battery voltage. For lead-acid batteries, a charging current of about a tenth to a quarter of the Ah is usual: 10A suits a 100 Ah battery.'],
+  scooty: ['How to choose an electric scooty charger', 'Check the battery pack for 48V, 60V or 72V, and whether it is lead-acid or lithium. The two need different chargers. Then compare the shape of the plug, or send us a photo.'],
+  torch: ['How to choose a torch charger', 'Look for the charging voltage on the torch or its old charger. A torch with one lithium cell charges at 4.2V, and many search lights use a 6V battery.']
+};
+
 var V = {
   home: function () {
     var s = S.settings, top = S.products.filter(function (p) { return p.featured && !sold(p); }), sale = S.products.filter(function (p) { return p.disc && p.price != null && !sold(p); });
     return hero()
-      + '<section class="wrap kinds"><h2>What do you need to power?</h2><div>' + S.categories.map(function (c) { var p = S.products.find(function (p) { return p.cat === c.id && p.featured; }) || S.products.find(function (p) { return p.cat === c.id; }) || { art: c.art, name: c.name }; return '<a href="' + u('c-' + c.id) + '">' + (c.img ? '<img src="' + h(c.img) + '" alt="" loading="lazy" width="400" height="400">' : Art.svg(Object.assign({}, p, { art: c.art }), c.name)) + '<h3>' + h(c.name) + '</h3><p>' + h(c.text) + '</p></a>'; }).join('') + '</div></section>'
+      + ticker() + '<section class="wrap kinds list">' + rail('What do you need to power?', S.categories.map(kindTile), '', true) + '</section>' + spot()
       + (sale.length ? '<section class="wrap list">' + rail('On sale', sale.slice(0, 12).map(card)) + '</section>' : '')
-      + (top.length ? '<section class="wrap list">' + rail('Pick your charger', top.slice(0, 16).map(card), '<a href="' + u('shop') + '">See all ' + S.products.length + '</a>', true) + '</section>' : '')
+      + (top.length ? picks() : '')
       + pins() + checks() + calcs() + faults() + '<section class="band alu"><div class="wrap duo">' + askModel() + '<div><h2>Where is my order?</h2><p>Enter the order number we gave you.</p>' + trackForm() + '</div></div></section>'
       + (S.reviews.length ? '<section class="wrap list">' + rail('What customers say', S.reviews.slice().sort(function (a, b) { return b.at - a.at; }).slice(0, 12).map(rev)) + '</section>' : '') + seenRail() + visit();
   },
@@ -224,7 +254,7 @@ var V = {
     var c = Cat(cat), l = listFor(cat), base = S.products.filter(function (p) { return !cat || p.cat === cat; }), volts = Array.from(new Set(base.map(function (p) { return p.v; }).filter(Boolean))).sort(function (a, b) { return a - b; });
     if (cat && !c) return V.lost();
     return '<section class="wrap list"><div class="hd"><div><h1>' + (f.q ? 'Results for ' + h(f.q) : h(c ? c.name : 'All chargers and power supplies')) + '</h1>' + (c && c.text ? '<p>' + h(c.text) + '</p>' : '') + '</div></div><div class="bar"><span role="status">' + many(l.length, 'product') + '</span><label>Volts<select data-f0="v"><option value="">Any</option>' + volts.map(function (v) { return '<option value="' + v + '"' + (String(v) === String(f.v) ? ' selected' : '') + '>' + v + 'V</option>'; }).join('') + (f.v && volts.indexOf(+f.v) < 0 ? '<option selected value="' + h(f.v) + '">' + h(f.v) + 'V</option>' : '') + '</select></label><label>Amps, at least<input data-f0="a" inputmode="decimal" maxlength="5" placeholder="Any" value="' + h(f.a) + '"></label><label>Sort<select data-f0="sort">' + [['pick', 'By size'], ['low', 'Price, low to high'], ['high', 'Price, high to low'], ['new', 'Newest']].map(function (x) { return '<option value="' + x[0] + '"' + (f.sort === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' + (f.q || f.v || f.a ? '<button class="lk" data-a="clear">Clear filters</button>' : '') + '</div>'
-      + (l.length ? '<div class="grid">' + l.map(function (p) { return card(p, 'h2'); }).join('') + '</div>' : '<div class="none"><h2>No charger with those details</h2><p>The shop has more than we list here. Send us a photo of the label.</p><div class="row">' + waLink('Hello Geo Corner, do you have this charger? ' + [f.q, f.v && f.v + 'V', f.a && f.a + 'A'].filter(Boolean).join(' '), 'Ask on WhatsApp') + '<button class="btn line" data-a="clear">Clear filters</button></div></div>') + '</section>';
+      + (l.length ? '<div class="grid">' + l.map(function (p) { return card(p, 'h2'); }).join('') + '</div>' : '<div class="none"><h2>No charger with those details</h2><p>The shop has more than we list here. Send us a photo of the label.</p><div class="row">' + waLink('Hello Geo Corner, do you have this charger? ' + [f.q, f.v && f.v + 'V', f.a && f.a + 'A'].filter(Boolean).join(' '), 'Ask on WhatsApp') + '<button class="btn line" data-a="clear">Clear filters</button></div></div>') + (cat && GUIDE[cat] && !f.q ? '<div class="guide"><h2>' + GUIDE[cat][0] + '</h2><p>' + GUIDE[cat][1] + '</p></div>' : '') + '</section>';
   },
   product: function (id) {
     var p = P(id); if (!p) return empty('This charger is not listed any more', 'It may be sold out or renamed.');

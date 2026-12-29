@@ -2,7 +2,7 @@ const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [..
 Object.assign(ME, { cart: box.get('cart', []), saved: box.get('saved', []), mine: box.get('mine', []), seen: box.get('seen', []), draft: box.get('draft', {}), live: LIVE, now: Date.now() });
 BASE = window.ROOT || '/'; ORIGIN = location.origin;
 for (const c of SEED.categories) KNOWN['c-' + c.id] = 1; for (const p of SEED.products) KNOWN['p-' + p.id] = 1;
-const calm = matchMedia('(prefers-reduced-motion:reduce)').matches; ME.auto = !calm;
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches; ME.auto = !calm; document.documentElement.classList.toggle('still', calm);
 
 /* ---------- messages ---------- */
 function toast(m, bad, undo) {
@@ -63,7 +63,7 @@ function draw() {
   last = r;
 }
 // Redraw without losing the reader's place
-const keep = () => { const side = () => $$('.track,.rail,.reel'), was = side().map(e => e.scrollLeft), y = scrollY, n = $('nav .wrap')?.scrollLeft, a = document.activeElement?.id, el = () => a && document.getElementById(a), at = el()?.selectionStart; draw(); scrollTo(0, y); const now = side(); if (now.length === was.length) now.forEach((e, i) => { e.style.scrollBehavior = 'auto'; e.scrollLeft = was[i]; e.style.scrollBehavior = ''; }); if ($('nav .wrap')) $('nav .wrap').scrollLeft = n; const x = el(); if (x) { x.focus({ preventScroll: true }); try { x.setSelectionRange(at, at); } catch {} } };
+const keep = () => { const side = () => $$('.track,.rail,.reel,.flow'), was = side().map(e => e.scrollLeft), y = scrollY, n = $('nav .wrap')?.scrollLeft, a = document.activeElement?.id, el = () => a && document.getElementById(a), at = el()?.selectionStart; draw(); scrollTo(0, y); const now = side(); if (now.length === was.length) now.forEach((e, i) => { e.style.scrollBehavior = 'auto'; e.scrollLeft = was[i]; e.style.scrollBehavior = ''; }); if ($('nav .wrap')) $('nav .wrap').scrollLeft = n; const x = el(); if (x) { x.focus({ preventScroll: true }); try { x.setSelectionRange(at, at); } catch {} } };
 function openAdmin() { clearInterval(sliders.t); if (window.Admin) return Admin.open(); const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = BASE + 'static/admin.css?' + window.V_; const s = document.createElement('script'); s.src = BASE + 'static/admin.js?' + window.V_; s.onload = () => Admin.open(); s.onerror = () => toast('The admin did not load. Please refresh the page.', true); document.head.append(c, s); }
 
 /* ---------- sliders ---------- */
@@ -82,14 +82,51 @@ function sliders() {
   if (t) settle(t, () => { const n = slideNow(); $$('.dot').forEach((d, i) => i === n ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current')); [...t.children].forEach((c, i) => { c.inert = i !== n; }); });
   $$('.rail').forEach(r => settle(r, () => ends(r)));
   const reel = $('#reel'); if (reel) settle(reel, () => { const n = Math.round(reel.scrollLeft / reel.clientWidth); $$('.thumbs button').forEach((b, i) => i === n ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')); });
-  let n = 0;
+  const fl = $('#flow'); if (fl) spotlight(fl);
+  let n = 0, since = Date.now(), at = 0;
   if (t || $('[data-auto]')) sliders.t = setInterval(() => {
-    n++; if (!ME.auto || document.hidden || $('.sheet') || $('.pop')) return;
-    if (t && t.children.length > 1 && n % 6 === 0 && scrollY < innerHeight * .5 && !busyWith(t)) turnTo(slideNow() + 1);
-    if (n % 4 === 0) $$('[data-auto] .rail').forEach(r => { if (!onScreen(r) || busyWith(r)) return; if (r.scrollLeft + r.clientWidth > r.scrollWidth - 8) slip(r, 0); else slip(r, r.scrollLeft + r.children[0].offsetWidth + 20); });
-  }, 1000);
+    n++; const stop = !ME.auto || document.hidden || $('.sheet') || $('.pop');
+    if (t && t.children.length > 1) {
+      const now = slideNow(), wait = stop || scrollY > innerHeight * .5 || busyWith(t);
+      if (now !== at || wait) { at = now; since = Date.now(); }
+      t.parentNode.classList.toggle('run', !wait);
+      if (!wait && Date.now() - since >= 6000) turnTo(now + 1);
+    }
+    if (stop) return;
+    if (fl && n % 6 === 0 && onScreen(fl) && !busyWith(fl)) { const i = flowNow(fl) + 1; flowTo(fl, i < fl.children.length ? i : 0); }
+    if (n % 8 === 0) $$('[data-auto] .rail').forEach(r => { if (!onScreen(r) || busyWith(r)) return; if (r.scrollLeft + r.clientWidth > r.scrollWidth - 8) slip(r, 0); else slip(r, r.scrollLeft + r.children[0].offsetWidth + 20); });
+  }, 500);
 }
-let wide = innerWidth; addEventListener('resize', () => { const t = $('#track'); if (t && innerWidth !== wide) { const n = Math.round(t.scrollLeft / wide); wide = innerWidth; t.style.scrollBehavior = 'auto'; t.scrollLeft = n * t.clientWidth; } });
+// The charger in the middle faces you, the ones beside it turn away.
+const flowNow = e => { const mid = e.scrollLeft + e.clientWidth / 2; let b = 0, d = 1e9; [...e.children].forEach((c, i) => { const x = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid); if (x < d) { d = x; b = i; } }); return b; };
+const flowTo = (e, i, jump) => { const c = e.children[i]; if (c) e.scrollTo({ left: c.offsetLeft + c.offsetWidth / 2 - e.clientWidth / 2, behavior: calm || jump ? 'auto' : 'smooth' }); };
+let flowAt = 2;
+function spotlight(e) {
+  let q = 0, seen = -1, geo; const measure = () => { geo = [...e.children].map(c => [c, c.offsetLeft + c.offsetWidth / 2, c.offsetWidth]); };
+  const paint = () => {
+    q = 0; const mid = e.scrollLeft + e.clientWidth / 2; let best = 0, near = 1e9;
+    geo.forEach(([c, x, w], i) => { const d = Math.max(-3, Math.min(3, (x - mid) / w)), k = Math.min(1, Math.abs(d)); c.style.transform = `perspective(900px) translateX(${(-d * 16).toFixed(1)}%) rotateY(${(-Math.sign(d) * k * 38).toFixed(1)}deg) scale(${(1.12 - k * .34).toFixed(3)})`; c.style.opacity = (1 - k * .45).toFixed(2); c.style.zIndex = 9 - Math.round(Math.abs(d) * 3); if (Math.abs(x - mid) < near) { near = Math.abs(x - mid); best = i; } });
+    if (best !== seen) { seen = flowAt = best; const p = P(e.children[best].dataset.id); if (p) $('#flow-info').innerHTML = flowInfo(p); }
+  };
+  measure(); flowTo(e, Math.min(flowAt, e.children.length - 1), true); paint();
+  e.addEventListener('scroll', () => { q = q || requestAnimationFrame(paint); }, { passive: true });
+  for (const ev of ['touchstart', 'pointerdown', 'wheel']) e.addEventListener(ev, () => hold(e), { passive: true });
+  spotlight.fit = () => { measure(); flowTo(e, flowAt, true); paint(); };
+}
+// With a mouse, sliders can be pulled like on a phone.
+let pull = null;
+document.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' || e.button || e.target.closest('input,select,textarea,.adp,.arrows,.ctl')) return; const el = e.target.closest('.track,.rail,.flow,.reel'); if (el) pull = { el, x: e.clientX, from: el.scrollLeft, on: false }; });
+document.addEventListener('pointermove', e => { if (!pull) return; const d = e.clientX - pull.x; if (!pull.on && Math.abs(d) > 7) { pull.on = true; pull.el.classList.add('pull'); } if (pull.on) pull.el.scrollLeft = pull.from - d; });
+const drop = e => {
+  if (!pull) return; const { el, on, x } = pull; pull = null; if (!on) return;
+  const by = x - e.clientX, kids = [...el.children]; hold(el);
+  if (el.id === 'track') turnTo(Math.max(0, Math.min(kids.length - 1, Math.round((el.scrollLeft + Math.sign(by) * el.clientWidth * .3) / el.clientWidth)))); else if (el.id === 'flow') flowTo(el, flowNow(el)); else { const o = kids[0].offsetLeft, k = kids.reduce((a, c) => Math.abs(c.offsetLeft - o - el.scrollLeft) < Math.abs(a.offsetLeft - o - el.scrollLeft) ? c : a); slip(el, k.offsetLeft - o); }
+  setTimeout(() => el.classList.remove('pull'), calm ? 0 : 420);
+  const eat = v => { v.preventDefault(); v.stopPropagation(); }; addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => removeEventListener('click', eat, true), 60);
+};
+document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
+document.addEventListener('dragstart', e => { if (e.target.closest('.track,.rail,.flow,.reel')) e.preventDefault(); });
+let wide = innerWidth; addEventListener('resize', () => { if ($('#flow') && innerWidth !== wide) spotlight.fit(); const t = $('#track'); if (t && innerWidth !== wide) { const n = Math.round(t.scrollLeft / wide); wide = innerWidth; t.style.scrollBehavior = 'auto'; t.scrollLeft = n * t.clientWidth; } });
 
 /* ---------- tools ---------- */
 // On a phone the answer can sit under the fold: bring it up, but only when it cannot be seen.
@@ -135,8 +172,11 @@ const A = {
   clear() { f = { ...F0 }; route() === 'shop' || route().startsWith('c-') ? keep() : go('shop'); },
   thumb(b) { const r = $('#reel'); slip(r, b.dataset.i * r.clientWidth); },
   slide(b) { const r = $('.rail', b.closest('.railbox')); hold(r); railBy(r, +b.dataset.by); },
+  flow(b) { const e = $('#flow'); hold(e); flowTo(e, Math.max(0, Math.min(e.children.length - 1, flowNow(e) + +b.dataset.by))); },
+  flowpick(b) { const e = $('#flow'), i = +b.dataset.i; hold(e); if (i === flowNow(e)) go('p-' + b.dataset.id); else flowTo(e, i); },
+  railcat(b) { pickCat = b.dataset.v; press(b, '.kchips button'); const r = $('#pick .rail'); r.innerHTML = pickItems(); hold(r); r.scrollLeft = 0; r.dispatchEvent(new Event('scroll')); },
   turn(b) { hold($('#track')); turnTo(slideNow() + +b.dataset.by); }, slideto(b) { hold($('#track')); turnTo(+b.dataset.i); },
-  play() { ME.auto = !ME.auto; $$('[data-a=play]').forEach(b => { b.innerHTML = ic(ME.auto ? 'pause' : 'play'); b.setAttribute('aria-label', (ME.auto ? 'Pause ' : 'Play ') + b.dataset.what); }); rests.clear(); },
+  play() { ME.auto = !ME.auto; document.documentElement.classList.toggle('still', !ME.auto); $$('[data-a=play]').forEach(b => { b.innerHTML = ic(ME.auto ? 'pause' : 'play'); b.setAttribute('aria-label', (ME.auto ? 'Pause ' : 'Play ') + b.dataset.what); }); rests.clear(); },
   async copy(b) { try { await navigator.clipboard.writeText(b.dataset.t); toast('Copied.'); } catch { toast('Copying did not work. Please hold the number to select it.', true); } },
   share() { return A.copy({ dataset: { t: ORIGIN + u('p-' + cur.id) } }); },
   async code(b) { const c = $('#o-code').value.trim(); if (!c) { ME.coupon = null; return $('#sum').innerHTML = summary(); } b.disabled = true; try { ME.coupon = await api('coupon', { code: c, items: ME.cart }); $('#sum').innerHTML = summary(); } catch (e) { ME.coupon = null; b.disabled = false; oops(e); } },
