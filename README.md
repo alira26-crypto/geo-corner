@@ -11,7 +11,7 @@ Online store for Geo Corner: power supplies and chargers, Al-Khalil Centre, 16 H
 - The link of the joined Sheet goes in `docs/config.js`. It is not a secret: the admin password is checked inside the Sheet's script.
 
 ## Change something
-Edit `src/`, then run `node build.mjs` (it keeps `docs/config.js` and `docs/icons/`). For an own domain: `SITE=https://geocorner.pk node build.mjs`, and add the domain in GitHub, Settings, Pages.
+Run `npm install` once. Edit `src/`, then run `node build.mjs` (it keeps `docs/config.js` and `docs/icons/`). For an own domain: `SITE=https://geocorner.pk node build.mjs`, and add the domain in GitHub, Settings, Pages.
 
 | File | What it holds |
 |---|---|

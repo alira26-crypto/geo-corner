@@ -2,15 +2,18 @@
 //   node build.mjs            for https://alira26-crypto.github.io/geo-corner/
 //   SITE=https://geocorner.pk node build.mjs   for an own domain
 import fs from 'node:fs'; import vm from 'node:vm'; import crypto from 'node:crypto';
+import { transformSync } from 'esbuild';
 import * as data from './src/shop-data.mjs';
 const SITE = (process.env.SITE || 'https://alira26-crypto.github.io/geo-corner').replace(/\/$/, ''), base = new URL(SITE + '/').pathname, out = new URL('./docs/', import.meta.url), rd = f => fs.readFileSync(new URL('./src/' + f, import.meta.url), 'utf8');
 const DATA = { settings: data.settings, categories: data.categories, products: data.products };
 for (const f of fs.existsSync(out) ? fs.readdirSync(out) : []) if (!['config.js', 'CNAME', 'icons'].includes(f)) fs.rmSync(new URL(f, out), { recursive: true });
 const w = (f, t) => { const u = new URL(f, out); fs.mkdirSync(new URL('./', u), { recursive: true }); fs.writeFileSync(u, t); };
 if (!fs.existsSync(new URL('config.js', out))) w('config.js', "// Paste the web app link of your Google Sheet between the quotes. Admin, Connect explains how.\nwindow.CONF = { api: '' };\n");
-const js = ['core.js', 'draw.js', 'views.js', 'api.js', 'shop.js'].map(rd).join('\n').replace(/^if \(typeof module.*$/gm, '');
+const js = ['old.js', 'core.js', 'draw.js', 'views.js', 'api.js', 'shop.js'].map(rd).join('\n').replace(/^if \(typeof module.*$/gm, '');
 const v = crypto.createHash('sha1').update(js + rd('style.css') + rd('admin.js') + rd('admin.css') + JSON.stringify(DATA)).digest('hex').slice(0, 8);
-w('static/shop.js', js); w('static/style.css', rd('style.css')); w('static/admin.js', rd('admin.js')); w('static/admin.css', rd('admin.css')); w('static/data.js', 'window.DATA=' + JSON.stringify(DATA) + ';');
+// Written for browsers from 2018 on, so older phones run it too.
+const min = (t, loader) => transformSync(t, { loader, minify: true, charset: 'utf8', target: ['chrome70', 'safari13', 'firefox72'], supported: { destructuring: true }, logLevel: 'error' }).code;
+w('static/shop.js', min(js, 'js')); w('static/style.css', min(rd('style.css'), 'css')); w('static/admin.js', min(rd('admin.js'), 'js')); w('static/admin.css', min(rd('admin.css'), 'css')); w('static/data.js', 'window.DATA=' + JSON.stringify(DATA) + ';');
 fs.copyFileSync(new URL('./src/archivo.woff2', import.meta.url), new URL('static/archivo.woff2', out));
 const gs = '// Geo Corner, code for Google Apps Script. Built from src/core.js and src/sheet.gs: change those, then run node build.mjs.\n' + rd('core.js').replace(/^if \(typeof module.*$/gm, '') + '\n' + rd('sheet.gs');
 fs.writeFileSync(new URL('./backend/Code.gs', import.meta.url), gs); w('static/sheet-code.txt', gs);
