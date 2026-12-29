@@ -46,3 +46,10 @@ const list = [
   ['torch-6v', 'Torch charger 6V 0.5A', 'torch', 'torch', 6, 0.5, null, '3.5 x 1.35 mm round', 'Search lights with a 6V battery', 0]
 ];
 export const products = list.map(([id, name, cat, art, v, a, w, pin, fits, featured], i) => ({ id, name, cat, art, v, a, w, pin, fits, desc: '', sku: '', price: null, disc: 0, discType: 'percent', cost: null, stock: null, featured: !!featured, hidden: false, imgs: [], at: 1798550000000 - i * 1000 }));
+
+// Big slides on the front page. The match finder is always the first one.
+export const slides = [
+  ['led', 'Lights need the right power supply', '12V and 24V supplies for LED strips, signs and panels.', 'c-lights', 'See light power supplies', 'ink'],
+  ['router', 'Router will not switch on?', 'Compare its adapter first. We list 5V, 9V and 12V.', 'c-internet', 'See internet device chargers', 'volt'],
+  ['scooty', 'Charge your electric scooty', 'Chargers for 48V, 60V and 72V batteries.', 'c-scooty', 'See scooty chargers', 'alu']
+].map(([id, title, text, link, label, ground], sort) => ({ id, title, text, link, label, ground, img: '', sort, hidden: false }));

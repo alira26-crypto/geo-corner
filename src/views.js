@@ -1,7 +1,7 @@
 // Every page of the shop as HTML text. Used in the browser and by build.mjs, which writes real pages for Google.
 var h = esc, rs = money;
-var S = { settings: {}, categories: [], products: [], reviews: [] };
-var ME = { cart: [], saved: [], mine: [], draft: {}, coupon: null, live: false, now: null }; // live = a Google Sheet is joined
+var S = { settings: {}, categories: [], products: [], slides: [], reviews: [] };
+var ME = { cart: [], saved: [], mine: [], seen: [], draft: {}, coupon: null, live: false, now: null }; // live = a Google Sheet is joined
 var F0 = { q: '', v: '', a: '', sort: 'pick' }, f = { q: '', v: '', a: '', sort: 'pick' }, cur = { qty: 1 };
 var KNOWN = {}; // products that have a page of their own on the host
 var BASE = '/', ORIGIN = '';
@@ -11,7 +11,7 @@ var u = function (r) { if (!r || r === 'home') return BASE; var m = /^([cp])-(.+
 var IC = {
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', cart: '<path d="M3 4h3l2.5 11h9.500l2.5-8H7"/><circle cx="10" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/>', x: '<path d="M5 5l14 14M19 5 5 19"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
   chat: '<path d="M4 20l1.3-4A8 8 0 1 1 8 18.800z"/><path d="M9 9.500c0 3 2.5 5.5 5.5 5.5"/>', heart: '<path d="M12 20S4 15 4 9.200A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 8 2.200C20 15 12 20 12 20z"/>', pin: '<path d="M12 21s7-6.3 7-11.500a7 7 0 0 0-14 0C5 14.7 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.3"/>', phone: '<path d="M5 4h4l1.5 5-2.5 1.500a12 12 0 0 0 5.5 5.500L15 13.500l5 1.500v4a1.5 1.5 0 0 1-1.6 1.500A15.5 15.5 0 0 1 3.5 5.6 1.5 1.5 0 0 1 5 4z"/>',
-  ok: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>', warn: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.500v.01"/>', star: '<path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.300L12 17.1 6.4 20.200l1.2-6.300L3 9.600l6.3-.800z"/>', truck: '<path d="M2 6h12v10H2zM14 10h4l4 3v3h-8"/><circle cx="7" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/>', photo: '<path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5"/>', edit: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>', bin: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>', left: '<path d="m15 5-7 7 7 7"/>', right: '<path d="m9 5 7 7-7 7"/>'
+  ok: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>', warn: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.500v.01"/>', star: '<path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.300L12 17.1 6.4 20.200l1.2-6.300L3 9.600l6.3-.800z"/>', truck: '<path d="M2 6h12v10H2zM14 10h4l4 3v3h-8"/><circle cx="7" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/>', photo: '<path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5"/>', edit: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>', bin: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>', left: '<path d="m15 5-7 7 7 7"/>', right: '<path d="m9 5 7 7-7 7"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M8 5v14l11-7z"/>'
 };
 var ic = function (n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + IC[n] + '</svg>'; };
 var BOLT = 'M13.5 1.5 4 14h6l-1.5 8.500L18.5 9.500h-6.200z';
@@ -130,15 +130,33 @@ var listFor = function (cat, all) {
   return l.sort({ low: function (x, y) { return n(x, 1e9) - n(y, 1e9); }, high: function (x, y) { return n(y, -1) - n(x, -1); }, new: function (x, y) { return y.at - x.at; }, pick: function (x, y) { return sold(x) - sold(y) || ord[x.cat] - ord[y.cat] || (x.v || 0) - (y.v || 0) || (x.a || 0) - (y.a || 0); } }[f.sort]);
 };
 
+/* Sliders. They work by swiping and by the arrows; the ones that move alone have a pause button. */
+var playBtn = function (what) { return '<button class="ib" data-a="play" data-on="' + (ME.auto ? 1 : 0) + '" aria-label="' + (ME.auto ? 'Pause ' : 'Play ') + what + '" data-what="' + what + '">' + ic(ME.auto ? 'pause' : 'play') + '</button>'; };
+var rail = function (title, items, more, auto) {
+  return '<div class="railbox"' + (auto ? ' data-auto="1"' : '') + '><div class="hd"><h2>' + title + '</h2><div class="arrows">' + (more || '') + '<button class="ib" data-a="slide" data-by="-1" aria-label="Back: ' + title + '">' + ic('left') + '</button><button class="ib" data-a="slide" data-by="1" aria-label="Next: ' + title + '">' + ic('right') + '</button>' + (auto ? playBtn(title) : '') + '</div></div><div class="rail" tabindex="0" role="region" aria-label="' + title + '">' + items.join('') + '</div></div>';
+};
+var slidePic = function (x) {
+  if (x.img) return '<img src="' + h(x.img) + '" alt="" loading="lazy" decoding="async">';
+  var id = String(x.link || ''), p = id.slice(0, 2) === 'p-' ? P(id.slice(2)) : id.slice(0, 2) === 'c-' ? S.products.find(function (p) { return p.cat === id.slice(2) && p.featured; }) || S.products.find(function (p) { return p.cat === id.slice(2); }) : S.products[0];
+  return p ? img(p) : '';
+};
+var hero = function () {
+  var s = S.settings, l = S.slides || [], n = l.length + 1;
+  return '<section class="show" aria-roledescription="carousel" aria-label="Geo Corner"><div class="track" id="track"><div class="hero" role="group" aria-label="1 of ' + n + '"><div class="wrap"><div class="ht"><h1>' + h(s.heroTitle) + '</h1><p>' + h(s.heroText) + '</p></div>' + finder() + '</div></div>'
+    + l.map(function (x, i) { return '<div class="hero sl ' + h(x.ground) + '" role="group" aria-label="' + (i + 2) + ' of ' + n + '"><div class="wrap"><div class="ht"><h2>' + h(x.title) + '</h2>' + (x.text ? '<p>' + h(x.text) + '</p>' : '') + (x.link ? '<a class="btn" href="' + u(x.link) + '">' + h(x.label || 'See more') + '</a>' : '') + '</div><div class="sp">' + slidePic(x) + '</div></div></div>'; }).join('') + '</div>'
+    + (l.length ? '<div class="ctl"><div><button class="ib" data-a="turn" data-by="-1" aria-label="Previous slide">' + ic('left') + '</button>' + [0].concat(l).map(function (_, i) { return '<button class="dot" data-a="slideto" data-i="' + i + '" aria-label="Slide ' + (i + 1) + '"' + (i ? '' : ' aria-current="true"') + '></button>'; }).join('') + '<button class="ib" data-a="turn" data-by="1" aria-label="Next slide">' + ic('right') + '</button>' + playBtn('slides') + '</div></div>' : '') + '</section>';
+};
+var seenRail = function (not) { var l = ME.seen.filter(function (x) { return x !== not; }).map(P).filter(Boolean).slice(0, 12); return l.length > 1 ? '<section class="wrap list">' + rail('Seen recently', l.map(card)) + '</section>' : ''; };
+
 var V = {
   home: function () {
     var s = S.settings, top = S.products.filter(function (p) { return p.featured && !sold(p); }), sale = S.products.filter(function (p) { return p.disc && p.price != null && !sold(p); });
-    return '<section class="hero"><div class="wrap"><div class="ht"><h1>' + h(s.heroTitle) + '</h1><p>' + h(s.heroText) + '</p></div>' + finder() + '</div></section>'
+    return hero()
       + '<section class="wrap kinds"><h2>What do you need to power?</h2><div>' + S.categories.map(function (c) { var p = S.products.find(function (p) { return p.cat === c.id && p.featured; }) || S.products.find(function (p) { return p.cat === c.id; }) || { art: c.art, name: c.name }; return '<a href="' + u('c-' + c.id) + '">' + (c.img ? '<img src="' + h(c.img) + '" alt="" loading="lazy" width="400" height="400">' : Art.svg(Object.assign({}, p, { art: c.art }), c.name)) + '<h3>' + h(c.name) + '</h3><p>' + h(c.text) + '</p></a>'; }).join('') + '</div></section>'
-      + (sale.length ? '<section class="wrap list"><div class="hd"><h2>On sale</h2></div><div class="grid">' + sale.slice(0, 8).map(card).join('') + '</div></section>' : '')
-      + (top.length ? '<section class="wrap list"><div class="hd"><h2>Common sizes</h2><a href="' + u('shop') + '">See all ' + S.products.length + '</a></div><div class="grid">' + top.slice(0, 8).map(card).join('') + '</div></section>' : '')
+      + (sale.length ? '<section class="wrap list">' + rail('On sale', sale.slice(0, 12).map(card)) + '</section>' : '')
+      + (top.length ? '<section class="wrap list">' + rail('Common sizes', top.slice(0, 16).map(card), '<a href="' + u('shop') + '">See all ' + S.products.length + '</a>', true) + '</section>' : '')
       + checks() + '<section class="wrap trk"><div><h2>Where is my order?</h2><p>Enter the order number we gave you.</p></div>' + trackForm() + '</section>'
-      + (S.reviews.length ? '<section class="wrap revs"><h2>What customers say</h2><div>' + S.reviews.slice().sort(function (a, b) { return b.at - a.at; }).slice(0, 6).map(rev).join('') + '</div></section>' : '') + visit();
+      + (S.reviews.length ? '<section class="wrap list">' + rail('What customers say', S.reviews.slice().sort(function (a, b) { return b.at - a.at; }).slice(0, 12).map(rev)) + '</section>' : '') + seenRail() + visit();
   },
   shop: function (cat) {
     var c = Cat(cat), l = listFor(cat), base = S.products.filter(function (p) { return !cat || p.cat === cat; }), volts = Array.from(new Set(base.map(function (p) { return p.v; }).filter(Boolean))).sort(function (a, b) { return a - b; });
@@ -148,15 +166,15 @@ var V = {
   },
   product: function (id) {
     var p = P(id); if (!p) return empty('This charger is not listed any more', 'It may be sold out or renamed.');
-    var c = Cat(p.cat), x = priceOf(p), more = S.products.filter(function (y) { return y.cat === p.cat && y.id !== id; }).slice(0, 4), rv = S.reviews.filter(function (r) { return r.product === id; }), av = rv.length && rv.reduce(function (a, r) { return a + r.stars; }, 0) / rv.length;
+    var c = Cat(p.cat), x = priceOf(p), more = S.products.filter(function (y) { return y.cat === p.cat && y.id !== id; }).slice(0, 12), rv = S.reviews.filter(function (r) { return r.product === id; }), av = rv.length && rv.reduce(function (a, r) { return a + r.stars; }, 0) / rv.length;
     var t = [['Output', spec(p).slice(0, 2).join(' ')], ['Power', p.w && p.w + 'W'], ['Pin', p.pin], ['Fits', p.fits], ['Code', p.sku]].filter(function (r) { return r[1]; }), ims = p.imgs || [];
     if (p.art === 'scooty') t[0] = ['Battery', p.v + 'V' + (p.a ? ', ' + p.a + 'A' : '')];
-    return '<section class="wrap pd"><nav class="crumb" aria-label="Where you are"><a href="' + u('shop') + '">All chargers</a>' + (c ? '<a href="' + u('c-' + c.id) + '">' + h(c.name) + '</a>' : '') + '</nav><div class="two"><div class="gal"><div class="pic" id="main-pic">' + img(p, 1) + '</div>' + (ims.length > 1 ? '<div class="thumbs">' + ims.map(function (i, n) { return '<button data-a="thumb" data-i="' + n + '" aria-label="Photo ' + (n + 1) + '"><img src="' + h(i) + '" alt=""></button>'; }).join('') + '</div>' : ims.length ? '' : '<p class="mut">Drawing. The real one may look different.</p>') + '</div>'
+    return '<section class="wrap pd"><nav class="crumb" aria-label="Where you are"><a href="' + u('shop') + '">All chargers</a>' + (c ? '<a href="' + u('c-' + c.id) + '">' + h(c.name) + '</a>' : '') + '</nav><div class="two"><div class="gal">' + (ims.length > 1 ? '<div class="reel" id="reel" tabindex="0" role="region" aria-label="Photos, swipe for more">' + ims.map(function (i, n) { return '<div class="pic"><img src="' + h(i) + '" alt="' + h(p.name) + ', photo ' + (n + 1) + '" width="600" height="600"' + (n ? ' loading="lazy"' : '') + ' decoding="async"></div>'; }).join('') + '</div>' : '<div class="pic">' + img(p, 1) + '</div>') + (ims.length > 1 ? '<div class="thumbs">' + ims.map(function (i, n) { return '<button data-a="thumb" data-i="' + n + '"' + (n ? '' : ' aria-current="true"') + ' aria-label="Photo ' + (n + 1) + '"><img src="' + h(i) + '" alt=""></button>'; }).join('') + '</div>' : ims.length ? '' : '<p class="mut">Drawing. The real one may look different.</p>') + '</div>'
       + '<div class="buy"><div class="nm"><h1>' + h(p.name) + '</h1>' + heart(p) + '</div>' + (av ? '<p class="rate">' + stars(av) + many(rv.length, 'review') + '</p>' : '') + '<p class="big">' + price(p) + '</p>' + (x[0] == null ? '<p class="mut">Order it and we call you with the price. You decide then.</p>' : '')
       + '<dl class="tab">' + t.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + h(r[1]) + '</dd></div>'; }).join('') + '</dl>' + (p.desc ? '<p class="desc">' + h(p.desc) + '</p>' : '')
       + (sold(p) ? '<p class="low">Sold out right now. Ask us when it is back.</p>' : (p.stock != null && p.stock <= 5 ? '<p class="low">Only ' + p.stock + ' left</p>' : '') + '<div class="act"><div class="qty"><button data-a="q" data-by="-1" aria-label="One less">' + ic('minus') + '</button><output id="qty">' + cur.qty + '</output><button data-a="q" data-by="1" aria-label="One more">' + ic('plus') + '</button></div><button class="btn" data-a="add">Add to cart</button><button class="btn line" data-a="now">Buy now</button></div>')
       + waLink('Hello Geo Corner, I want to ask about ' + p.name + (p.pin ? ' (' + p.pin + ')' : '') + '. ' + ORIGIN + u('p-' + p.id), 'Ask on WhatsApp', 'line') + '<p class="mut">Not sure it fits? Send a photo of your old label before you order.</p><p><button class="lk" data-a="share">Copy link to this charger</button></p></div></div>'
-      + (rv.length ? '<div class="revs"><h2>Reviews</h2><div>' + rv.map(rev).join('') + '</div></div>' : '') + (more.length ? '<h2 class="mh">Other sizes</h2><div class="grid">' + more.map(card).join('') + '</div>' : '') + '</section>';
+      + (rv.length ? '<div class="revs"><h2>Reviews</h2><div>' + rv.map(rev).join('') + '</div></div>' : '') + (more.length ? '<div class="mh">' + rail('Other sizes', more.map(card)) + '</div>' : '') + '</section>' + seenRail(id);
   },
   checkout: function () {
     var l = cartLines(), s = S.settings, d = ME.draft, pick = d.way === 'pickup'; if (!l.length) return empty('Your cart is empty', 'Add a charger and come back here to order it.');

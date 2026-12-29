@@ -1,8 +1,8 @@
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
-Object.assign(ME, { cart: box.get('cart', []), saved: box.get('saved', []), mine: box.get('mine', []), draft: box.get('draft', {}), live: LIVE, now: Date.now() });
+Object.assign(ME, { cart: box.get('cart', []), saved: box.get('saved', []), mine: box.get('mine', []), seen: box.get('seen', []), draft: box.get('draft', {}), live: LIVE, now: Date.now() });
 BASE = window.ROOT || '/'; ORIGIN = location.origin;
 for (const c of SEED.categories) KNOWN['c-' + c.id] = 1; for (const p of SEED.products) KNOWN['p-' + p.id] = 1;
-const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches; ME.auto = !calm;
 
 /* ---------- messages ---------- */
 function toast(m, bad, undo) {
@@ -57,13 +57,39 @@ function draw() {
   if (r.startsWith('p-') && cur.id !== r.slice(2)) { cur = { ...cur, id: r.slice(2), qty: 1 }; if (P(cur.id)) count('ViewContent', { content_ids: [cur.id], content_type: 'product' }); }
   if (last !== r && !moved && !r.startsWith('c-') && r !== 'shop') f = { ...F0 };
   document.body.className = ''; $('#app').innerHTML = header(r) + `<main id="main" tabindex="-1">${viewOf(r, no)}</main>` + footer();
-  document.title = titleOf(r);
+  document.title = titleOf(r); sliders();
+  if (r.startsWith('p-') && P(cur.id) && ME.seen[0] !== cur.id) { ME.seen = [cur.id, ...ME.seen.filter(x => x !== cur.id)].slice(0, 13); box.set('seen', ME.seen); }
   if (last !== r) { shut(); if (last !== undefined) { scrollTo(0, moved ? 0 : spots[r] || 0); if (moved) $('#main').focus({ preventScroll: true }); } moved = false; }
   last = r;
 }
 // Redraw without losing the reader's place
-const keep = () => { const y = scrollY, n = $('nav .wrap')?.scrollLeft, a = document.activeElement?.id, el = () => a && document.getElementById(a), at = el()?.selectionStart; draw(); scrollTo(0, y); if ($('nav .wrap')) $('nav .wrap').scrollLeft = n; const x = el(); if (x) { x.focus({ preventScroll: true }); try { x.setSelectionRange(at, at); } catch {} } };
-function openAdmin() { if (window.Admin) return Admin.open(); const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = BASE + 'static/admin.css?' + window.V_; const s = document.createElement('script'); s.src = BASE + 'static/admin.js?' + window.V_; s.onload = () => Admin.open(); s.onerror = () => toast('The admin did not load. Please refresh the page.', true); document.head.append(c, s); }
+const keep = () => { const side = () => $$('.track,.rail,.reel'), was = side().map(e => e.scrollLeft), y = scrollY, n = $('nav .wrap')?.scrollLeft, a = document.activeElement?.id, el = () => a && document.getElementById(a), at = el()?.selectionStart; draw(); scrollTo(0, y); const now = side(); if (now.length === was.length) now.forEach((e, i) => { e.style.scrollBehavior = 'auto'; e.scrollLeft = was[i]; e.style.scrollBehavior = ''; }); if ($('nav .wrap')) $('nav .wrap').scrollLeft = n; const x = el(); if (x) { x.focus({ preventScroll: true }); try { x.setSelectionRange(at, at); } catch {} } };
+function openAdmin() { clearInterval(sliders.t); if (window.Admin) return Admin.open(); const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = BASE + 'static/admin.css?' + window.V_; const s = document.createElement('script'); s.src = BASE + 'static/admin.js?' + window.V_; s.onload = () => Admin.open(); s.onerror = () => toast('The admin did not load. Please refresh the page.', true); document.head.append(c, s); }
+
+/* ---------- sliders ---------- */
+const slip = (e, x) => e.scrollTo({ left: x, behavior: calm ? 'auto' : 'smooth' });
+const slideNow = () => { const t = $('#track'); return Math.round(t.scrollLeft / t.clientWidth); };
+const turnTo = i => { const t = $('#track'), n = t.children.length; slip(t, ((i + n) % n) * t.clientWidth); };
+const railBy = (r, by) => { const step = r.children[0].offsetWidth + 20, n = Math.max(1, Math.floor((r.clientWidth + 20) / step)); slip(r, r.scrollLeft + by * n * step); };
+// A slider someone has touched waits before it moves again. A slide with the finder in use never moves away.
+const rests = new Map(), hold = (e, ms = 15000) => rests.set(e, Date.now() + ms);
+const busyWith = e => Date.now() < (rests.get(e) || 0) || e.parentNode.matches(':hover') && matchMedia('(hover:hover)').matches || e.contains(document.activeElement);
+const onScreen = e => { const b = e.getBoundingClientRect(); return b.bottom > innerHeight * .3 && b.top < innerHeight * .75; };
+function sliders() {
+  clearInterval(sliders.t); rests.clear();
+  const t = $('#track'), ends = r => { const [a, b] = $$('[data-a=slide]', r.closest('.railbox')); a.disabled = r.scrollLeft < 8; b.disabled = r.scrollLeft + r.clientWidth > r.scrollWidth - 8; b.parentNode.classList.toggle('fits', a.disabled && b.disabled); };
+  const settle = (e, fn) => { let w; e.addEventListener('scroll', () => { clearTimeout(w); w = setTimeout(fn, 90); }, { passive: true }); fn(); for (const ev of ['touchstart', 'pointerdown', 'wheel', 'keydown']) e.addEventListener(ev, () => hold(e), { passive: true }); };
+  if (t) settle(t, () => { const n = slideNow(); $$('.dot').forEach((d, i) => i === n ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current')); [...t.children].forEach((c, i) => { c.inert = i !== n; }); });
+  $$('.rail').forEach(r => settle(r, () => ends(r)));
+  const reel = $('#reel'); if (reel) settle(reel, () => { const n = Math.round(reel.scrollLeft / reel.clientWidth); $$('.thumbs button').forEach((b, i) => i === n ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')); });
+  let n = 0;
+  if (t || $('[data-auto]')) sliders.t = setInterval(() => {
+    n++; if (!ME.auto || document.hidden || $('.sheet') || $('.pop')) return;
+    if (t && t.children.length > 1 && n % 6 === 0 && scrollY < innerHeight * .5 && !busyWith(t)) turnTo(slideNow() + 1);
+    if (n % 4 === 0) $$('[data-auto] .rail').forEach(r => { if (!onScreen(r) || busyWith(r)) return; if (r.scrollLeft + r.clientWidth > r.scrollWidth - 8) slip(r, 0); else slip(r, r.scrollLeft + r.children[0].offsetWidth + 20); });
+  }, 1000);
+}
+let wide = innerWidth; addEventListener('resize', () => { const t = $('#track'); if (t && innerWidth !== wide) { const n = Math.round(t.scrollLeft / wide); wide = innerWidth; t.style.scrollBehavior = 'auto'; t.scrollLeft = n * t.clientWidth; } });
 
 /* ---------- cart ---------- */
 const cartSave = () => { box.set('cart', ME.cart); ME.coupon = null; const n = ME.cart.reduce((a, i) => a + i.qty, 0), b = $('#cn'); if (b) { b.textContent = n; b.hidden = !n; b.parentElement.setAttribute('aria-label', 'Cart, ' + many(n, 'item')); } };
@@ -95,7 +121,10 @@ const A = {
   },
   save(b) { const id = b.dataset.id, on = !ME.saved.includes(id); ME.saved = on ? [id, ...ME.saved] : ME.saved.filter(x => x !== id); box.set('saved', ME.saved); if (route() === 'saved') return keep(); $$(`.heart[data-id="${CSS.escape(id)}"]`).forEach(x => { x.setAttribute('aria-pressed', on); x.setAttribute('aria-label', (on ? 'Remove ' : 'Save ') + P(id).name); }); },
   clear() { f = { ...F0 }; route() === 'shop' || route().startsWith('c-') ? keep() : go('shop'); },
-  thumb(b) { $('#main-pic').innerHTML = `<img src="${h(P(cur.id).imgs[b.dataset.i])}" alt="${h(P(cur.id).name)}">`; },
+  thumb(b) { const r = $('#reel'); slip(r, b.dataset.i * r.clientWidth); },
+  slide(b) { const r = $('.rail', b.closest('.railbox')); hold(r); railBy(r, +b.dataset.by); },
+  turn(b) { hold($('#track')); turnTo(slideNow() + +b.dataset.by); }, slideto(b) { hold($('#track')); turnTo(+b.dataset.i); },
+  play() { ME.auto = !ME.auto; $$('[data-a=play]').forEach(b => { b.innerHTML = ic(ME.auto ? 'pause' : 'play'); b.setAttribute('aria-label', (ME.auto ? 'Pause ' : 'Play ') + b.dataset.what); }); rests.clear(); },
   async copy(b) { try { await navigator.clipboard.writeText(b.dataset.t); toast('Copied.'); } catch { toast('Copying did not work. Please hold the number to select it.', true); } },
   share() { return A.copy({ dataset: { t: ORIGIN + u('p-' + cur.id) } }); },
   async code(b) { const c = $('#o-code').value.trim(); if (!c) { ME.coupon = null; return $('#sum').innerHTML = summary(); } b.disabled = true; try { ME.coupon = await api('coupon', { code: c, items: ME.cart }); $('#sum').innerHTML = summary(); } catch (e) { ME.coupon = null; b.disabled = false; oops(e); } },
@@ -140,7 +169,7 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => { e.preventDefault(); const fm = e.target; if (!check(fm)) return; const fn = F[fm.dataset.f] || window.Admin?.forms[fm.dataset.f]; if (fn) Promise.resolve().then(() => fn(Object.fromEntries(new FormData(fm)), fm)).catch(oops); });
 document.addEventListener('input', e => {
   const fm = e.target.form;
-  if (fm?.dataset.f === 'match') { const n = e.target.name; if (n !== 'cat') e.target.value = e.target.value.replace(',', '.').replace(/[^\d.]/g, ''); mt[n] = e.target.value;
+  if (fm?.dataset.f === 'match') { hold($('#track'), 6e5); const n = e.target.name; if (n !== 'cat') e.target.value = e.target.value.replace(',', '.').replace(/[^\d.]/g, ''); mt[n] = e.target.value;
     if (n === 'cat') { const p = S.products.find(p => p.cat === mt.cat && p.featured) || S.products.find(p => p.cat === mt.cat); mt.v = p?.v ?? ''; mt.a = p?.a ?? ''; $('#m-v').value = mt.v; $('#m-a').value = mt.a; }
     const r = finderResult(); $('#mled').className = 'led ' + r.on; $('#mres').innerHTML = r.html; }
   if (fm?.dataset.f === 'order' && e.target.name !== 'coupon') { ME.draft = { ...ME.draft, ...Object.fromEntries(new FormData(fm)) }; box.set('draft', ME.draft); }
@@ -172,5 +201,5 @@ async function load() {
 }
 S = LIVE ? box.get('shop') || local({ op: 'shop' }) : local({ op: 'shop' });
 S.settings.hasCodes = !LIVE && deviceDb.list('coupons').length > 0;
-if (!LIVE && ['settings', 'categories', 'products', 'coupons'].some(k => Object.keys(deviceDb.own(k)).length)) ME.note = `<p class="note">You changed the shop on this device. Customers do not see it yet. <a href="${u('admin')}">Open admin</a></p>`;
+if (!LIVE && ['settings', 'categories', 'products', 'coupons', 'slides'].some(k => Object.keys(deviceDb.own(k)).length)) ME.note = `<p class="note">You changed the shop on this device. Customers do not see it yet. <a href="${u('admin')}">Open admin</a></p>`;
 ME.cart = ME.cart.filter(i => P(i.id) && i.qty > 0); draw(); pixels(); if (LIVE) load().catch(() => {});

@@ -1,7 +1,7 @@
 // node --test tests/*.mjs      Runs the shop rules, and the real backend/Code.gs against stand-ins for Google's services.
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import vm from 'node:vm'; import crypto from 'node:crypto';
 import * as seed from '../src/shop-data.mjs';
-const SEED = JSON.parse(JSON.stringify({ settings: seed.settings, categories: seed.categories, products: seed.products }));
+const SEED = JSON.parse(JSON.stringify({ settings: seed.settings, categories: seed.categories, products: seed.products, slides: seed.slides }));
 function google() {
   const props = {}, cache = {}, mail = [], files = [], sheets = {};
   const sheet = name => sheets[name] ??= { name, g: [], getLastRow() { return this.g.length; }, setFrozenRows() {}, hideColumns() {}, setColumnWidth() {}, deleteRow(n) { this.g.splice(n - 1, 1); },
@@ -76,3 +76,7 @@ test('the public shop never shows cost, hidden items or account numbers', () => 
 });
 test('charger match rule', () => { const { fits } = google().ctx, b = { v: 19.5, a: 3.33, art: 'brick' }; assert.ok(fits(b, 19, 3)); assert.ok(!fits(b, 19, 3.42)); assert.ok(!fits(b, 18.5, 3)); assert.ok(!fits(b, 20, 3)); assert.ok(!fits({ v: 12, a: 5, art: 'smps' }, 12.5, 1)); assert.ok(!fits({ v: 48, a: null }, 48, 2)); });
 test('every product on the list is sound', () => { const ids = new Set(); for (const p of seed.products) { assert.ok(!ids.has(p.id)); ids.add(p.id); assert.ok(seed.categories.some(c => c.id === p.cat)); assert.equal(p.price, null); if (p.w && p.a) assert.ok(Math.abs(p.v * p.a - p.w) / p.w < .03, p.id); } });
+test('front page slides: owner edits, customers see only the shown ones', () => {
+  const g = ready(); assert.equal(g.ok('shop').slides.length, 3); g.a('save', { kind: 'slides', id: 'led', data: { title: 'Sale', link: 'c-lights', ground: 'ink', hidden: true } }); assert.equal(g.ok('shop').slides.length, 2);
+  assert.equal(g.call('save', { token: g.token, kind: 'slides', id: 'x', data: { title: 'A', link: 'javascript:alert(1)' } }).field, 'link'); assert.equal(g.call('save', { token: g.token, kind: 'slides', id: 'x', data: {} }).field, 'title'); g.a('del', { kind: 'slides', id: 'router' }); assert.equal(g.ok('shop').slides.length, 1);
+});

@@ -2,7 +2,7 @@
 // and inside Google Apps Script (backend/Code.gs is built from this file). Everything here is synchronous.
 var PAYS = { cod: 'Cash on delivery', shop: 'Pay at the shop', jazzcash: 'JazzCash', easypaisa: 'Easypaisa', raast: 'Raast', bank: 'Bank transfer' };
 var FLOW = { deliver: ['new', 'confirmed', 'packed', 'shipped', 'delivered'], pickup: ['new', 'confirmed', 'packed', 'delivered'] };
-var KINDS = ['categories', 'products', 'coupons', 'reviews', 'messages', 'orders'];
+var KINDS = ['categories', 'products', 'coupons', 'reviews', 'messages', 'orders', 'slides'];
 
 function Bad(m, field, code) { var e = new Error(m); e.user = true; e.field = field; e.code = code; return e; }
 function money(n) { return 'Rs ' + String(Math.round(n || 0)).replace(/\B(?=(\d{3})+$)/g, ','); }
@@ -100,6 +100,11 @@ function makeCore(db, env) {
       if (x.sku && db.list('products').some(function (p) { return p.id !== id && (p.sku || '').toLowerCase() === x.sku.toLowerCase(); })) throw Bad('Another product already uses this code.', 'sku');
       return x;
     },
+    slides: function (d) {
+      if (!S(d.title)) throw Bad('Please enter the heading.', 'title');
+      var to = S(d.link, 90); if (to && !/^([cp]-[\w-]+|shop|track|help)$/.test(to)) throw Bad('Please choose a page from the list.', 'link');
+      return { title: S(d.title, 80), text: S(d.text, 200), link: to, label: S(d.label, 40), ground: ['ink', 'alu'].indexOf(d.ground) > -1 ? d.ground : 'volt', img: pic(d.img), sort: N(d.sort, 'place', 'sort') || 0, hidden: !!d.hidden };
+    },
     coupons: function (d) {
       var x = { type: d.type === 'fixed' ? 'fixed' : 'percent', value: W(d.value, 'discount', 'value'), min: W(d.min, 'minimum order', 'min') || 0, until: Number(d.until) || null, active: !!d.active };
       if (!x.value || (x.type === 'percent' && x.value > 95)) throw Bad('Please enter a discount from 1 to 95 percent, or an amount in rupees.', 'value');
@@ -136,7 +141,7 @@ function makeCore(db, env) {
       out.pays = paysOn().map(function (p) { return { id: p.id }; });
       var cats = db.list('categories').filter(function (c) { return !c.hidden; }).sort(function (a, b) { return a.sort - b.sort; }), on = {}; cats.forEach(function (c) { on[c.id] = 1; });
       return {
-        settings: out, categories: cats,
+        settings: out, categories: cats, slides: db.list('slides').filter(function (x) { return !x.hidden; }).sort(function (a, b) { return a.sort - b.sort; }),
         products: db.list('products').filter(function (p) { return !p.hidden && on[p.cat]; }).map(function (p) { var x = {}, k; for (k in p) if (k !== 'cost') x[k] = p[k]; return x; }),
         reviews: db.list('reviews').filter(function (r) { return r.status === 'shown'; }).map(function (r) { return { product: r.product, name: r.name, stars: r.stars, text: r.text, at: r.at }; })
       };
@@ -182,7 +187,7 @@ function makeCore(db, env) {
     state: function (d) { return env.state(d); }, setup: function (d) {
       var r = env.setup(d);
       // First start: take the starting list from the website, only into an empty shop.
-      if (d.seed && !db.get('settings', 'main')) { db.set('settings', 'main', d.seed.settings); ['categories', 'products'].forEach(function (k) { (d.seed[k] || []).forEach(function (x) { var y = {}, i; for (i in x) if (i !== 'id') y[i] = x[i]; db.set(k, x.id, y); }); }); }
+      if (d.seed && !db.get('settings', 'main')) { db.set('settings', 'main', d.seed.settings); ['categories', 'products', 'slides'].forEach(function (k) { (d.seed[k] || []).forEach(function (x) { var y = {}, i; for (i in x) if (i !== 'id') y[i] = x[i]; db.set(k, x.id, y); }); }); }
       return r;
     }, login: function (d) { return env.login(d); }
   };
@@ -199,7 +204,7 @@ function makeCore(db, env) {
       db.set(d.kind, id, x); x.id = id; return x;
     },
     del: function (d) {
-      if (['categories', 'products', 'coupons', 'reviews', 'messages'].indexOf(d.kind) < 0) throw Bad('This cannot be deleted.');
+      if (['categories', 'products', 'coupons', 'reviews', 'messages', 'slides'].indexOf(d.kind) < 0) throw Bad('This cannot be deleted.');
       if (d.kind === 'categories' && db.list('products').some(function (p) { return p.cat === d.id; })) throw Bad('Please move or delete the products in this category first.');
       db.del(d.kind, S(d.id, 80)); return {};
     },

@@ -5,7 +5,7 @@ import fs from 'node:fs'; import vm from 'node:vm'; import crypto from 'node:cry
 import { transformSync } from 'esbuild';
 import * as data from './src/shop-data.mjs';
 const SITE = (process.env.SITE || 'https://alira26-crypto.github.io/geo-corner').replace(/\/$/, ''), base = new URL(SITE + '/').pathname, out = new URL('./docs/', import.meta.url), rd = f => fs.readFileSync(new URL('./src/' + f, import.meta.url), 'utf8');
-const DATA = { settings: data.settings, categories: data.categories, products: data.products };
+const DATA = { settings: data.settings, categories: data.categories, products: data.products, slides: data.slides };
 for (const f of fs.existsSync(out) ? fs.readdirSync(out) : []) if (!['config.js', 'CNAME', 'icons'].includes(f)) fs.rmSync(new URL(f, out), { recursive: true });
 const w = (f, t) => { const u = new URL(f, out); fs.mkdirSync(new URL('./', u), { recursive: true }); fs.writeFileSync(u, t); };
 if (!fs.existsSync(new URL('config.js', out))) w('config.js', "// Paste the web app link of your Google Sheet between the quotes. Admin, Connect explains how.\nwindow.CONF = { api: '' };\n");
@@ -21,7 +21,7 @@ fs.writeFileSync(new URL('./backend/Code.gs', import.meta.url), gs); w('static/s
 // The same page code writes the first view of every page, so Google and slow phones get real text.
 const ctx = vm.createContext({ console }); vm.runInContext(['core.js', 'draw.js', 'views.js'].map(rd).join('\n').replace(/^if \(typeof module.*$/gm, ''), ctx);
 ctx.DATA = JSON.parse(JSON.stringify(DATA)); ctx.base = base; ctx.origin = new URL(SITE).origin;
-vm.runInContext("BASE=base;ORIGIN=origin;S={settings:DATA.settings,categories:DATA.categories,products:DATA.products,reviews:[]};S.settings.pays=S.settings.pays.filter(p=>p.on);DATA.categories.forEach(c=>KNOWN['c-'+c.id]=1);DATA.products.forEach(p=>KNOWN['p-'+p.id]=1);", ctx);
+vm.runInContext("BASE=base;ORIGIN=origin;S={settings:DATA.settings,categories:DATA.categories,products:DATA.products,slides:DATA.slides,reviews:[]};S.settings.pays=S.settings.pays.filter(p=>p.on);DATA.categories.forEach(c=>KNOWN['c-'+c.id]=1);DATA.products.forEach(p=>KNOWN['p-'+p.id]=1);", ctx);
 const e = ctx.esc, s = data.settings, days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], abs = r => ctx.ORIGIN + ctx.u(r);
 const store = { '@context': 'https://schema.org', '@type': 'ElectronicsStore', '@id': SITE + '/#shop', name: s.name, description: 'Chargers and power supplies for laptops, routers, LED lights, batteries, electric scooties and torches.', url: SITE + '/', image: SITE + '/icons/share.png', logo: SITE + '/icons/512.png', telephone: s.phone, address: { '@type': 'PostalAddress', streetAddress: 'Al-Khalil Centre, 16 Hall Road', addressLocality: 'Lahore', addressRegion: 'Punjab', postalCode: '54000', addressCountry: 'PK' }, geo: { '@type': 'GeoCoordinates', latitude: s.lat, longitude: s.lng }, hasMap: 'https://www.google.com/maps/place/?q=place_id:' + s.place, openingHoursSpecification: s.hours.map((h, i) => h && { '@type': 'OpeningHoursSpecification', dayOfWeek: days[i], opens: String(h[0]).padStart(2, '0') + ':00', closes: String(h[1]).padStart(2, '0') + ':00' }).filter(Boolean) };
 const page = (r, { desc, ld = [], noindex }) => {
