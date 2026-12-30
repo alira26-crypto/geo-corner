@@ -30,6 +30,11 @@ The pictures `pin-*`, `end-*` and `cable-*` in `src/photos` are computer made (B
 ## Delivery location
 At checkout a customer can share the phone's location or pin the address on a map. The order then carries `loc` with `how`: `gps`, `pin` or `rough` (not checked by the customer). Without a pin, the order links a Google Maps search of the address. The map is Leaflet (BSD) with OpenStreetMap tiles. They are free for light use only (https://operations.osmfoundation.org/policies/tiles/), so a busy shop should move to a paid map. Addresses are not looked up by any service on the site.
 
+## Prices and users
+A product has a retail price and up to four bulk prices (`bulk: [{min, price}]`). `priceFor` in `src/core.js` picks the price for the number of pieces, in the browser and again in the Sheet's code.
+
+The owner signs in as `admin`. In admin, Users, the owner adds people and ticks what each may use. Access is checked in the Sheet's code (`allowed` in `src/core.js`); users and password hashes are in the script's properties, not in the Sheet or in this repository.
+
 ## Tests
 `node --test tests/*.mjs`
 

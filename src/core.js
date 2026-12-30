@@ -26,6 +26,12 @@ function priceOf(p) { // [what the customer pays, full price]
   var d = p.disc || 0;
   return [d ? (p.discType === 'fixed' ? Math.max(1, p.price - d) : Math.floor((p.price * (100 - d) + 50) / 100)) : p.price, p.price];
 }
+// Retail or bulk: the lowest price this many pieces earn. bulk is [{min, price}], fewest pieces first.
+var MAXQ = 20000;
+function tierFor(p, qty) { return (p.bulk || []).filter(function (t) { return qty >= t.min; }).pop() || null; }
+function priceFor(p, qty) { var x = priceOf(p), t = tierFor(p, qty); return t && (x[0] == null || t.price < x[0]) ? [t.price, Math.max(x[1] || 0, t.price), true] : [x[0], x[1], false]; }
+// What a person in the admin may do. The owner may do everything, and only the owner sees Users.
+var CAN = { orders: 'Orders and payments', products: 'Products, prices and categories', front: 'Front page', codes: 'Discount codes', talk: 'Reviews and messages', settings: 'Settings and payment accounts' };
 function totalUp(o) { // open = at least one price still has to be told to the customer
   o.open = o.items.some(function (i) { return i.price == null; });
   o.sub = o.items.reduce(function (a, i) { return a + (i.price || 0) * i.qty; }, 0);
@@ -68,7 +74,7 @@ function makeCore(db, env) {
   var open = function (o) {
     o = totalUp(o);
     var r = {}; ['id', 'name', 'phone', 'way', 'city', 'address', 'loc', 'note', 'pay', 'coupon', 'disc', 'extra', 'fee', 'status', 'at', 'log', 'courier', 'open', 'sub', 'saved', 'total', 'paid', 'due'].forEach(function (k) { r[k] = o[k]; });
-    r.items = o.items.map(function (i) { return { id: i.id, name: i.name, price: i.price, list: i.list, qty: i.qty }; });
+    r.items = o.items.map(function (i) { return { id: i.id, name: i.name, price: i.price, list: i.list, bulk: !!i.bulk, qty: i.qty }; });
     r.sent = (o.receipts || []).length; r.payInfo = payInfo(o);
     return r;
   };
@@ -78,9 +84,9 @@ function makeCore(db, env) {
     return items.map(function (i) {
       var p = db.get('products', S(i.id, 80)), q = Math.floor(Number(i.qty));
       if (!p || p.hidden) throw Bad('One item in your cart is no longer sold. Please remove it to continue.');
-      if (!(q >= 1 && q <= 500)) throw Bad('Please check the quantity of ' + p.name + '.');
-      var pr = priceOf(p);
-      return { id: S(i.id, 80), name: p.name, price: pr[0], list: pr[1], cost: p.cost == null ? null : p.cost, qty: q };
+      if (!(q >= 1 && q <= MAXQ)) throw Bad('Please check the quantity of ' + p.name + '.');
+      var pr = priceFor(p, q);
+      return { id: S(i.id, 80), name: p.name, price: pr[0], list: pr[1], bulk: pr[2], cost: p.cost == null ? null : p.cost, qty: q };
     });
   };
   var useCoupon = function (code, lines) {
@@ -99,12 +105,24 @@ function makeCore(db, env) {
   var need = function (id) { var o = db.get('orders', S(id, 40)); if (!o) throw Bad('This order is no longer here.'); return o; };
   var put = function (o) { totalUp(o); db.set('orders', o.id, o); return o; };
 
+  var tiers = function (l) {
+    var out = [];
+    (Array.isArray(l) ? l : []).slice(0, 4).forEach(function (t, i) {
+      var m = W(t && t.min, 'number of pieces', 'bm-' + i, MAXQ), p = W(t && t.price, 'bulk price', 'bp-' + i); if (m == null && p == null) return;
+      if (m == null) throw Bad('Please enter from how many pieces this price counts.', 'bm-' + i); if (m < 2) throw Bad('Bulk starts at 2 pieces or more.', 'bm-' + i); if (!p) throw Bad('Please enter the bulk price for one piece.', 'bp-' + i);
+      out.push({ min: m, price: p, i: i });
+    });
+    out.sort(function (a, b) { return a.min - b.min; });
+    for (var i = 1; i < out.length; i++) { if (out[i].min === out[i - 1].min) throw Bad('Two bulk prices start at the same number of pieces.', 'bm-' + out[i].i); if (out[i].price >= out[i - 1].price) throw Bad('More pieces must cost less for each one.', 'bp-' + out[i].i); }
+    return out.map(function (t) { return { min: t.min, price: t.price }; });
+  };
   var clean = {
     categories: function (d) { if (!S(d.name)) throw Bad('Please enter the category name.', 'name'); return { name: S(d.name, 60), art: S(d.art, 20) || 'wall', text: S(d.text, 200), img: pic(d.img), guideTitle: S(d.guideTitle, 100), guide: S(d.guide, 1000), ask: S(d.ask, 40), short: S(d.short, 20), calc: d.calc === 'led' || d.calc === 'batt' ? d.calc : '', sort: N(d.sort, 'order', 'sort') || 0, hidden: !!d.hidden }; },
     products: function (d, id) {
       if (!S(d.name)) throw Bad('Please enter the product name.', 'name');
       if (!db.get('categories', S(d.cat, 60))) throw Bad('Please choose a category.', 'cat');
-      var x = { name: S(d.name, 120), cat: S(d.cat, 60), art: S(d.art, 20) || 'wall', v: N(d.v, 'volts', 'v', 1000), a: N(d.a, 'amps', 'a', 1000), w: N(d.w, 'watts', 'w', 1e5), pin: S(d.pin, 80), fits: S(d.fits, 300), desc: S(d.desc, 1500), sku: S(d.sku, 40), end: S(d.end, 60), spot: !!d.spot, rows: (Array.isArray(d.rows) ? d.rows : []).filter(Array.isArray).map(function (r) { return [S(r[0], 40), S(r[1], 200)]; }).filter(function (r) { return r[0] && r[1]; }).slice(0, 12), price: W(d.price, 'price', 'price'), disc: W(d.disc, 'discount', 'disc') || 0, discType: d.discType === 'fixed' ? 'fixed' : 'percent', cost: W(d.cost, 'cost', 'cost'), stock: W(d.stock, 'stock', 'stock', 1e6), featured: !!d.featured, hidden: !!d.hidden, imgs: (d.imgs || []).map(pic).filter(Boolean).slice(0, 6), at: Number(d.at) || env.now() };
+      var x = { name: S(d.name, 120), cat: S(d.cat, 60), art: S(d.art, 20) || 'wall', v: N(d.v, 'volts', 'v', 1000), a: N(d.a, 'amps', 'a', 1000), w: N(d.w, 'watts', 'w', 1e5), pin: S(d.pin, 80), fits: S(d.fits, 300), desc: S(d.desc, 1500), sku: S(d.sku, 40), end: S(d.end, 60), spot: !!d.spot, rows: (Array.isArray(d.rows) ? d.rows : []).filter(Array.isArray).map(function (r) { return [S(r[0], 40), S(r[1], 200)]; }).filter(function (r) { return r[0] && r[1]; }).slice(0, 12), price: W(d.price, 'price', 'price'), bulk: tiers(d.bulk), disc: W(d.disc, 'discount', 'disc') || 0, discType: d.discType === 'fixed' ? 'fixed' : 'percent', cost: W(d.cost, 'cost', 'cost'), stock: W(d.stock, 'stock', 'stock', 1e6), featured: !!d.featured, hidden: !!d.hidden, imgs: (d.imgs || []).map(pic).filter(Boolean).slice(0, 6), at: Number(d.at) || env.now() };
+      if (x.price != null && x.bulk[0] && x.bulk[0].price >= x.price) throw Bad('The bulk price must be less than the retail price of ' + money(x.price) + '.', 'bp-0');
       if (x.price === 0) throw Bad('The price must be 1 or more. Leave it empty to show "Ask for price".', 'price');
       if (x.discType === 'percent' ? x.disc > 95 : x.price != null && x.disc >= x.price) throw Bad(x.discType === 'percent' ? 'The discount can be 95 percent at most.' : 'The discount must be less than the price.', 'disc');
       if (x.sku && db.list('products').some(function (p) { return p.id !== id && (p.sku || '').toLowerCase() === x.sku.toLowerCase(); })) throw Bad('Another product already uses this code.', 'sku');
@@ -215,10 +233,33 @@ function makeCore(db, env) {
       return r;
     }, login: function (d) { return env.login(d); }
   };
+  // Who may do what. Checked here, on the server side, and not only by hiding buttons.
+  var may = function (me, k) { return !!me.owner || (me.can || []).indexOf(k) > -1; };
+  var KEY = { products: 'products', categories: 'products', coupons: 'codes', reviews: 'talk', messages: 'talk', slides: 'front', ends: 'front', faults: 'front', faqs: 'front', rails: 'front' };
+  var allowed = function (me, d) {
+    if (me.owner || /^(all|password|logout)$/.test(d.op)) return true;
+    if (d.op === 'save' || d.op === 'del') return d.kind === 'settings' ? may(me, 'settings') || (d.op === 'save' && may(me, 'front')) : !!KEY[d.kind] && may(me, KEY[d.kind]);
+    if (/^(status|amounts|pay|unpay)$/.test(d.op)) return may(me, 'orders');
+    return d.op === 'upload' && (may(me, 'products') || may(me, 'front') || may(me, 'settings'));
+  };
+  var bare = function (r, me) { if (r && !may(me, 'products')) (Array.isArray(r.orders) ? r.orders : r.items ? [r] : []).forEach(function (o) { o.items = o.items.map(function (i) { var x = {}, k; for (k in i) if (k !== 'cost') x[k] = i[k]; return x; }); }); return r; };
   var own = {
-    all: function () { var r = { settings: settings() }; KINDS.forEach(function (k) { r[k] = db.list(k); }); r.orders.forEach(totalUp); r.orders.sort(function (a, b) { return b.at - a.at; }); return r; },
-    save: function (d) {
+    all: function (d, me) {
+      var r = { settings: settings(), me: { id: me.id || '', name: me.name || 'Owner', owner: !!me.owner, can: me.owner ? Object.keys(CAN) : me.can } }, no = { orders: 'orders', coupons: 'codes', reviews: 'talk', messages: 'talk' };
+      KINDS.forEach(function (k) { r[k] = no[k] && !may(me, no[k]) ? [] : db.list(k); }); r.orders.forEach(totalUp); r.orders.sort(function (a, b) { return b.at - a.at; });
+      if (!may(me, 'products')) r.products.forEach(function (p) { delete p.cost; }); return r;
+    },
+    users: function () { return env.users(); },
+    saveuser: function (d) {
+      var id = S(d.id, 30).toLowerCase(); if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(id)) throw Bad('Please use 3 or more small letters or numbers, without spaces.', 'id');
+      if (id === 'admin' || id === 'owner') throw Bad('This user name is for the owner. Please choose another.', 'id'); if (!S(d.name)) throw Bad('Please enter the name of the person.', 'name');
+      var can = Object.keys(CAN).filter(function (k) { return (d.can || []).indexOf(k) > -1; }); if (!can.length) throw Bad('Please tick at least one thing this person may do.');
+      return env.saveUser({ id: id, name: S(d.name, 60), can: can, on: d.on !== false }, d.password ? String(d.password) : '', !!d.fresh);
+    },
+    deluser: function (d) { return env.delUser(S(d.id, 30)); },
+    save: function (d, me) {
       if (!clean[d.kind]) throw Bad('This cannot be saved.');
+      if (d.kind === 'settings' && !may(me, 'settings')) { var only = {}; ['sections', 'checks', 'ledWatts', 'ledSpare'].forEach(function (k) { if (d.data && k in d.data) only[k] = d.data[k]; }); d.data = only; }
       var id = d.kind === 'settings' ? 'main' : S(d.id, 80);
       if (!/^[\w-]{1,80}$/.test(id)) throw Bad('Please use letters and numbers in the name.', 'name');
       if (d.fresh && db.get(d.kind, id)) throw Bad(d.kind === 'coupons' ? 'This code already exists.' : 'Something with this name already exists. Please choose another name.', d.kind === 'coupons' ? 'code' : 'name');
@@ -243,7 +284,7 @@ function makeCore(db, env) {
     },
     amounts: function (d) {
       var o = need(d.id);
-      (d.prices || []).forEach(function (v, i) { if (!o.items[i]) return; var n = W(v, 'price', 'pr-' + i); if (n === 0) throw Bad('The price must be 1 or more.', 'pr-' + i); if (n !== o.items[i].price) { o.items[i].price = n; if (n != null && !(o.items[i].list >= n)) o.items[i].list = n; } });
+      (d.prices || []).forEach(function (v, i) { if (!o.items[i]) return; var n = W(v, 'price', 'pr-' + i); if (n === 0) throw Bad('The price must be 1 or more.', 'pr-' + i); if (n !== o.items[i].price) { o.items[i].price = n; o.items[i].bulk = false; if (n != null && !(o.items[i].list >= n)) o.items[i].list = n; } });
       o.fee = W(d.fee, 'delivery charge', 'fee'); o.extra = W(d.extra, 'discount', 'extra') || 0; totalUp(o);
       if (o.disc + o.extra > o.sub) throw Bad('The discount is more than the order.', 'extra');
       if (o.due < 0) throw Bad('The customer has already paid ' + money(o.paid) + ', which is more than this total.', 'extra');
@@ -258,14 +299,14 @@ function makeCore(db, env) {
     },
     unpay: function (d) { var o = need(d.id); o.payments = (o.payments || []).filter(function (_, i) { return i !== Number(d.n); }); return put(o); },
     upload: function (d) { if (!/^data:image\/(png|jpeg|webp);base64,/.test(d.img || '') || d.img.length > 4e6) throw Bad('Please choose a picture smaller than 3 MB.'); return { url: env.save(d.img, true) }; },
-    password: function (d) { return env.password(d); },
+    password: function (d, me) { return env.password(d, me); },
     logout: function (d) { return env.logout(d); }
   };
   return function (d) {
     var has = function (o) { return Object.prototype.hasOwnProperty.call(o, d.op); };
     if (has(pub)) return pub[d.op](d);
-    if (has(own)) { if (!env.auth(d.token)) throw Bad('Please sign in again.', null, 'signin'); return own[d.op](d); }
+    if (has(own)) { var me = env.auth(d.token); if (!me) throw Bad('Please sign in again.', null, 'signin'); if (!allowed(me, d)) throw Bad('Your user does not have access to this. Please ask the owner.'); return bare(own[d.op](d, me), me); }
     throw Bad('This request is not known.');
   };
 }
-if (typeof module !== 'undefined') module.exports = { makeCore: makeCore, totalUp: totalUp, priceOf: priceOf, fits: fits, FLOW: FLOW, PAYS: PAYS, money: money };
+if (typeof module !== 'undefined') module.exports = { makeCore: makeCore, totalUp: totalUp, priceOf: priceOf, priceFor: priceFor, fits: fits, FLOW: FLOW, PAYS: PAYS, money: money };

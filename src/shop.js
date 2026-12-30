@@ -143,8 +143,8 @@ const cartSave = () => { box.set('cart', ME.cart); ME.coupon = null; const n = M
 function add(id, qty) {
   const p = P(id), e = ME.cart.find(x => x.id === id), had = e?.qty || 0;
   if (p.stock != null && had + qty > p.stock) return toast(had ? `You already have ${had} in your cart, and we have ${p.stock} in stock.` : `We have only ${p.stock} of these in stock.`, true), false;
-  if (had + qty > 500) return toast('For more than 500 pieces, please message us on WhatsApp.', true), false;
-  e ? e.qty += qty : ME.cart.push({ id, qty }); cartSave(); count('AddToCart', { content_ids: [id], content_type: 'product', value: (priceOf(p)[0] || 0) * qty }); return true;
+  if (had + qty > MAXQ) return toast(`For more than ${MAXQ} pieces, please message us on WhatsApp.`, true), false;
+  e ? e.qty += qty : ME.cart.push({ id, qty }); cartSave(); count('AddToCart', { content_ids: [id], content_type: 'product', value: (priceFor(p, had + qty)[0] || 0) * qty }); return true;
 }
 let back;
 function openLayer(html, cls = '') { back = document.activeElement; $('#layer').innerHTML = `<div class="shade" data-a="shut"></div><div class="sheet ${cls}" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`; document.body.classList.add('lock'); $('.sheet').focus(); }
@@ -152,10 +152,12 @@ function shut() { if (!$('#layer').innerHTML) return; $('#layer').innerHTML = ''
 const sheetTop = t => `<div class="sh"><h2>${t}</h2><button class="ib" data-a="shut" aria-label="Close">${ic('x')}</button></div>`;
 function drawCart() {
   const l = cartLines(), t = totalUp({ items: l });
-  const body = sheetTop('Your cart') + (l.length ? `<ul class="lines">${l.map((i, n) => rowOf(i, `<div class="qty"><button data-a="cq" data-i="${n}" data-by="-1" aria-label="One less ${h(i.name)}">${ic('minus')}</button><output>${i.qty}</output><button data-a="cq" data-i="${n}" data-by="1" aria-label="One more ${h(i.name)}">${ic('plus')}</button><button class="lk" data-a="cq" data-i="${n}" data-by="0">Remove</button></div>`)).join('')}</ul><div class="sf"><p><span>Total</span><b>${t.open ? (t.sub ? rs(t.sub) + ' plus items we price by phone' : 'We confirm the price by phone') : rs(t.sub)}</b></p><a class="btn" href="${u('checkout')}">Checkout</a></div>` : `<div class="none"><p>Nothing here yet.</p><a class="btn" href="${u('shop')}">See all chargers</a></div>`);
+  const body = sheetTop('Your cart') + (l.length ? `<ul class="lines">${l.map((i, n) => rowOf(i, `<div class="qty"><button data-a="cq" data-i="${n}" data-by="-1" aria-label="One less ${h(i.name)}">${ic('minus')}</button><input class="cqn" id="cq-${n}" data-cq="${n}" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="Pieces of ${h(i.name)}" value="${i.qty}"><button data-a="cq" data-i="${n}" data-by="1" aria-label="One more ${h(i.name)}">${ic('plus')}</button><button class="lk" data-a="cq" data-i="${n}" data-by="0">Remove</button></div>`)).join('')}</ul><div class="sf"><p><span>Total</span><b>${t.open ? (t.sub ? rs(t.sub) + ' plus items we price by phone' : 'We confirm the price by phone') : rs(t.sub)}</b></p><a class="btn" href="${u('checkout')}">Checkout</a></div>` : `<div class="none"><p>Nothing here yet.</p><a class="btn" href="${u('shop')}">See all chargers</a></div>`);
   const s = $('.sheet.cart'); s ? s.innerHTML = body : openLayer(body, 'cart');
 }
 
+// The number of pieces on a product page, with the price it earns
+function setQty(n) { const p = P(cur.id); cur.qty = Math.max(1, Math.min(MAXQ, p.stock ?? MAXQ, n || 1)); $('#qsum').innerHTML = qtySum(p, cur.qty); const t = tierFor(p, cur.qty)?.min || 1; $$('#tiers button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.q === t)); }
 const press = (b, sel) => $$(sel).forEach(x => x.setAttribute('aria-pressed', x === b));
 const A = {
   pin(b) { tool.pin = b.dataset.v; press(b, '.pinl button'); $('#pin-out').innerHTML = endResult(); near('#pin-out'); },
@@ -166,7 +168,8 @@ const A = {
   jump(b) { const e = document.getElementById(b.dataset.to); if (b.dataset.to === 'm-v') { hold($('#track'), 6e4); $('#track').scrollLeft = 0; scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' }); setTimeout(() => e.focus({ preventScroll: true }), calm ? 0 : 600); } else { e.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); $('button', e)?.focus({ preventScroll: true }); } },
   shut, cart: drawCart, skip() { $('#main').focus(); },
   quick(b) { if (add(b.dataset.id, 1)) drawCart(); }, add() { if (add(cur.id, cur.qty)) drawCart(); }, now() { if (ME.cart.some(x => x.id === cur.id) || add(cur.id, cur.qty)) go('checkout'); },
-  q(b) { const p = P(cur.id), n = cur.qty + +b.dataset.by; if (n < 1) return; if (p.stock != null && n > p.stock) return toast(`We have only ${p.stock} of these in stock.`, true); cur.qty = Math.min(500, n); $('#qty').textContent = cur.qty; },
+  q(b) { const p = P(cur.id), n = cur.qty + +b.dataset.by; if (n < 1) return; if (p.stock != null && n > p.stock) return toast(`We have only ${p.stock} of these in stock.`, true); setQty(n); $('#qty').value = cur.qty; },
+  qset(b) { const p = P(cur.id), n = +b.dataset.q; if (p.stock != null && n > p.stock) return toast(`We have only ${p.stock} of these in stock. Ask us on WhatsApp for more.`, true); setQty(n); $('#qty').value = n; },
   cq(b) {
     const i = ME.cart[b.dataset.i], by = +b.dataset.by, redo = () => { cartSave(); if ($('.sheet.cart')) drawCart(); if (route() === 'checkout') keep(); };
     if (by > 0) { add(i.id, 1); return redo(); }
@@ -272,6 +275,8 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => { e.preventDefault(); const fm = e.target; if (!check(fm)) return; const fn = F[fm.dataset.f] || window.Admin?.forms[fm.dataset.f]; if (fn) Promise.resolve().then(() => fn(Object.fromEntries(new FormData(fm)), fm)).catch(oops); });
 document.addEventListener('input', e => {
   const fm = e.target.form;
+  if (e.target.id === 'qty' || e.target.dataset.cq) e.target.value = e.target.value.replace(/\D/g, '');
+  if (e.target.id === 'qty') setQty(+e.target.value);
   if (fm?.dataset.f === 'match') { hold($('#track'), 6e5); const n = e.target.name; if (n !== 'cat') e.target.value = e.target.value.replace(',', '.').replace(/[^\d.]/g, ''); mt[n] = e.target.value;
     if (n === 'cat') { const p = S.products.find(p => p.cat === mt.cat && p.featured) || S.products.find(p => p.cat === mt.cat); mt.v = p?.v ?? ''; mt.a = p?.a ?? ''; $('#m-v').value = mt.v; $('#m-a').value = mt.a; }
     const r = finderResult(); $('#mled').className = 'led ' + r.on; $('#mres').innerHTML = r.html; }
@@ -280,6 +285,8 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target;
+  if (t.id === 'qty') { const p = P(cur.id); if (p.stock != null && +t.value > p.stock) toast(`We have only ${p.stock} of these in stock.`, true); t.value = cur.qty; }
+  if (t.dataset?.cq) { const i = ME.cart[t.dataset.cq], p = P(i.id), max = Math.min(MAXQ, p.stock ?? MAXQ), n = +t.value || i.qty; if (n > max) toast(`We have only ${max} of these in stock.`, true); i.qty = Math.min(max, n); cartSave(); drawCart(); if (route() === 'checkout') keep(); }
   if (t.name === 'way' && t.form?.dataset.f === 'order') { keep(); $(`[name=way][value=${t.value}]`).focus(); }
   if (t.dataset?.f0) { f[t.dataset.f0] = t.value.replace(',', '.').trim(); if (t.dataset.f0 === 'a' && !(+f.a > 0)) f.a = ''; keep(); }
   if (t.id === 'rc' && t.files[0]) { t.disabled = true; try { await api('receipt', { no: t.dataset.no, phone: t.dataset.ph, img: await shrink(t.files[0], 1400, 'image/jpeg') }); t.closest('label').outerHTML = '<p class="good">We have your screenshot.</p>'; toast('We have your screenshot and will confirm your payment.'); } catch (x) { t.disabled = false; t.value = ''; oops(x); } }

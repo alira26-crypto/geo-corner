@@ -14,7 +14,7 @@ const deviceDb = {
   del(k, id) { const o = this.own(k); if (Object.hasOwn(this.seed(k), id)) o[id] = null; else delete o[id]; box.set('db.' + k, o); }
 };
 const local = makeCore(deviceDb, {
-  now: () => Date.now(), auth: () => true, save: d => d, notify() {}, limit() {},
+  now: () => Date.now(), auth: () => ({ owner: true }), users: () => [], saveUser() { throw Bad('Users can be added once a Google Sheet is joined.'); }, delUser: () => ({}), save: d => d, notify() {}, limit() {},
   orderId() { const d = new Date(), c = '23456789ABCDEFGHJKMNPQRSTUVWXYZ', r = crypto.getRandomValues(new Uint8Array(4)); return 'GC-' + String(d.getDate()).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0') + [...r].map(x => c[x % c.length]).join(''); },
   state: () => ({ device: true, signedIn: true })
 });

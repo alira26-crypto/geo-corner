@@ -1,9 +1,9 @@
 // ---- Google Sheet home of the shop. Run start() once, then Deploy > New deployment > Web app.
 // No password or key is written here: they are kept in this script's own properties.
-var HEAD = { orders: ['Date', 'Name', 'Mobile', 'City', 'Items', 'Total', 'Paid', 'Status'], products: ['Name', 'Price', 'Stock'], categories: ['Name'], coupons: ['Discount', 'On'], reviews: ['Name', 'Stars', 'Text', 'Status'], messages: ['Name', 'Mobile', 'Message', 'Status'], settings: ['Phone'], slides: ['Heading', 'On'], ends: ['Name', 'Size', 'Devices'], faults: ['Problem', 'Answer'], faqs: ['Question', 'Answer'], rails: ['Heading', 'Shows'] };
+var HEAD = { orders: ['Date', 'Name', 'Mobile', 'City', 'Items', 'Total', 'Paid', 'Status'], products: ['Name', 'Retail price', 'Stock', 'Bulk prices'], categories: ['Name'], coupons: ['Discount', 'On'], reviews: ['Name', 'Stars', 'Text', 'Status'], messages: ['Name', 'Mobile', 'Message', 'Status'], settings: ['Phone'], slides: ['Heading', 'On'], ends: ['Name', 'Size', 'Devices'], faults: ['Problem', 'Answer'], faqs: ['Question', 'Answer'], rails: ['Heading', 'Shows'] };
 var COLS = {
   orders: function (o) { return [Utilities.formatDate(new Date(o.at), 'Asia/Karachi', 'yyyy-MM-dd HH:mm'), o.name, o.phone, o.way === 'pickup' ? 'Collects' : o.city, o.items.map(function (i) { return i.qty + ' x ' + i.name; }).join(', '), o.open ? 'Price to set' : o.total, o.paid, o.status]; },
-  products: function (p) { return [p.name, p.price, p.stock]; }, categories: function (c) { return [c.name]; }, coupons: function (c) { return [c.value + (c.type === 'percent' ? '%' : ' Rs'), c.active ? 'Yes' : 'No']; },
+  products: function (p) { return [p.name, p.price, p.stock, (p.bulk || []).map(function (t) { return t.min + '+ pieces: ' + t.price; }).join(', ')]; }, categories: function (c) { return [c.name]; }, coupons: function (c) { return [c.value + (c.type === 'percent' ? '%' : ' Rs'), c.active ? 'Yes' : 'No']; },
   reviews: function (r) { return [r.name, r.stars, r.text, r.status]; }, messages: function (m) { return [m.name, m.phone, m.text, m.status]; }, settings: function (s) { return [s.phone]; }, slides: function (x) { return [x.title, x.hidden ? 'No' : 'Yes']; }, ends: function (x) { return [x.name, x.size, x.devices]; }, faults: function (x) { return [x.title, x.heading]; }, faqs: function (x) { return [x.q, x.a]; }, rails: function (x) { return [x.title, x.show]; }
 };
 var props = function () { return PropertiesService.getScriptProperties(); };
@@ -31,22 +31,48 @@ function sheetDb() {
 }
 function sha(t) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8)); }
 function hashPw(pw, salt) { var x = salt + pw; for (var i = 0; i < 1500; i++) x = sha(salt + x); return x; }
-function newToken() { var t = Utilities.getUuid() + Utilities.getUuid(); props().setProperty('t_' + sha(t), String(Date.now() + 30 * 864e5)); return { token: t }; }
-function dropTokens() { var all = props().getProperties(); Object.keys(all).forEach(function (k) { if (k.indexOf('t_') === 0) props().deleteProperty(k); }); }
-function setPw(pw) { pw = String(pw || ''); if (pw.length < 8 || pw.length > 200) throw Bad('Please use at least 8 characters.', 'password'); var salt = Utilities.getUuid(); props().setProperties({ salt: salt, hash: hashPw(pw, salt) }); dropTokens(); }
+// A session belongs to the owner ('') or to one user. Users live in this script's properties, passwords only as a hash.
+function newToken(uid) { var t = Utilities.getUuid() + Utilities.getUuid(); props().setProperty('t_' + sha(t), (Date.now() + 30 * 864e5) + '|' + (uid || '')); return { token: t }; }
+function getUser(id) { var t = /^[a-z0-9][a-z0-9._-]{2,29}$/.test(id) && props().getProperty('u_' + id); return t ? JSON.parse(t) : null; }
+function openUser(u) { return { id: u.id, name: u.name, can: u.can, on: u.on, at: u.at, seen: u.seen || null }; }
+function goodPw(pw) { pw = String(pw || ''); if (pw.length < 8 || pw.length > 200) throw Bad('Please use at least 8 characters.', 'password'); return pw; }
+function dropTokens(uid) { var all = props().getProperties(); Object.keys(all).forEach(function (k) { if (k.indexOf('t_') === 0 && (String(all[k]).split('|')[1] || '') === (uid || '')) props().deleteProperty(k); }); }
+function setPw(pw) { pw = goodPw(pw); var salt = Utilities.getUuid(); props().setProperties({ salt: salt, hash: hashPw(pw, salt) }); dropTokens(); }
 function limit(name, max, minutes) { var c = CacheService.getScriptCache(), k = 'l_' + name, n = Number(c.get(k) || 0) + 1; if (n > max) throw Bad('Too many tries. Please wait ' + minutes + ' minutes and try again.'); c.put(k, String(n), minutes * 60); }
 var ENV = {
   now: function () { return Date.now(); }, limit: limit,
   orderId: function () { var n = Number(props().getProperty('n') || 1000) + 1; props().setProperty('n', String(n)); return 'GC-' + n; },
-  auth: function (t) { var e = t && props().getProperty('t_' + sha(String(t))); return !!e && Number(e) > Date.now(); },
-  state: function (d) { return { started: !!props().getProperty('hash'), signedIn: ENV.auth(d.token) }; },
+  auth: function (t) {
+    var e = t && props().getProperty('t_' + sha(String(t))); if (!e) return null; e = String(e).split('|'); if (!(Number(e[0]) > Date.now())) return null;
+    if (!e[1]) return { owner: true }; var u = getUser(e[1]); return u && u.on ? { id: u.id, name: u.name, can: u.can } : null;
+  },
+  users: function () { var all = props().getProperties(); return Object.keys(all).filter(function (k) { return k.indexOf('u_') === 0; }).map(function (k) { return openUser(JSON.parse(all[k])); }).sort(function (a, b) { return a.name < b.name ? -1 : 1; }); },
+  saveUser: function (x, pw, fresh) {
+    var was = getUser(x.id); if (fresh && was) throw Bad('This user name is taken. Please choose another.', 'id'); if (!fresh && !was) throw Bad('This user is no longer here.');
+    if (!was && !pw) throw Bad('Please choose a password for this person.', 'password'); if (!was && ENV.users().length >= 30) throw Bad('You can have up to 30 users.');
+    var u = was || { at: Date.now() }; u.id = x.id; u.name = x.name; u.can = x.can; u.on = x.on; if (pw) { goodPw(pw); u.salt = Utilities.getUuid(); u.hash = hashPw(pw, u.salt); }
+    props().setProperty('u_' + u.id, JSON.stringify(u)); if (was && (pw || !u.on)) dropTokens(u.id); return openUser(u);
+  },
+  delUser: function (id) { if (getUser(id)) { props().deleteProperty('u_' + id); dropTokens(id); } return {}; },
+  state: function (d) { return { started: !!props().getProperty('hash'), signedIn: !!ENV.auth(d.token) }; },
   setup: function (d) {
     if (props().getProperty('hash')) throw Bad('The admin is already set up. Please sign in.');
     limit('setup', 8, 15); var c = props().getProperty('code'); if (!c || String(d.code || '').replace(/\D/g, '') !== c) throw Bad('This setup code is not right. It is in your Google Sheet, on the Start here page.', 'code');
     setPw(d.password); props().deleteProperty('code'); var s = book().getSheetByName('Start here'); if (s) s.getRange('B2').setValue('Used'); return newToken();
   },
-  login: function (d) { limit('login', 10, 15); var h = props().getProperty('hash'); if (!h || hashPw(String(d.password || ''), props().getProperty('salt')) !== h) throw Bad('This password is not right.', 'password'); CacheService.getScriptCache().remove('l_login'); return newToken(); },
-  password: function (d) { limit('login', 10, 15); if (hashPw(String(d.old || ''), props().getProperty('salt')) !== props().getProperty('hash')) throw Bad('The current password is not right.', 'old'); setPw(d.password); return newToken(); },
+  login: function (d) {
+    var id = String(d.user || '').trim().toLowerCase(); if (id === 'admin' || id === 'owner') id = ''; var u = id ? getUser(id) : { hash: props().getProperty('hash'), salt: props().getProperty('salt'), on: true }, l = 'login' + (u && id ? '_' + id : id ? '_x' : '');
+    limit(l, id && !u ? 60 : 10, 15);
+    if (!u || !u.hash || hashPw(String(d.password || ''), u.salt) !== u.hash) throw Bad('This user name or password is not right.', 'password');
+    if (!u.on) throw Bad('This user is switched off. Please ask the owner.', 'user');
+    CacheService.getScriptCache().remove('l_' + l); if (id) { u.seen = Date.now(); props().setProperty('u_' + id, JSON.stringify(u)); } return newToken(id);
+  },
+  password: function (d, me) {
+    var id = me.owner ? '' : me.id, u = id ? getUser(id) : { hash: props().getProperty('hash'), salt: props().getProperty('salt') }; limit('login' + (id ? '_' + id : ''), 10, 15);
+    if (hashPw(String(d.old || ''), u.salt) !== u.hash) throw Bad('The current password is not right.', 'old');
+    if (!id) { setPw(d.password); return newToken(); }
+    goodPw(d.password); u.salt = Utilities.getUuid(); u.hash = hashPw(d.password, u.salt); props().setProperty('u_' + id, JSON.stringify(u)); dropTokens(id); return newToken(id);
+  },
   logout: function (d) { props().deleteProperty('t_' + sha(String(d.token))); return {}; },
   save: function (url, open) { // product photos are public, payment screenshots stay private to the owner
     var m = /^data:(image\/(png|jpeg|webp));base64,(.+)$/.exec(url), name = open ? 'Geo Corner photos' : 'Geo Corner payment screenshots', it = DriveApp.getFoldersByName(name), dir = it.hasNext() ? it.next() : DriveApp.createFolder(name);
@@ -55,7 +81,7 @@ var ENV = {
   },
   notify: function (what, x) {
     try {
-      var to = Session.getEffectiveUser().getEmail(), t = { order: ['New order ' + x.id, function () { return x.name + ', ' + x.phone + '\n' + (x.way === 'pickup' ? 'Collects from the shop' : x.address + ', ' + x.city + '\n' + mapWords(x) + ': ' + mapLink(x)) + '\n\n' + x.items.map(function (i) { return i.qty + ' x ' + i.name; }).join('\n') + '\n\n' + (x.open ? 'Some prices are not set yet.' : 'Total ' + money(x.total)) + (x.note ? '\nNote: ' + x.note : ''); }], receipt: ['Payment screenshot for ' + x.id, function () { return x.name + ', ' + x.phone; }], review: ['New review for ' + x.id, function () { return 'Open the admin to read it.'; }], message: ['New message from the website', function () { return x.name + ', ' + x.phone + '\n\n' + x.text; }] }[what];
+      var to = Session.getEffectiveUser().getEmail(), t = { order: ['New order ' + x.id, function () { return x.name + ', ' + x.phone + '\n' + (x.way === 'pickup' ? 'Collects from the shop' : x.address + ', ' + x.city + '\n' + mapWords(x) + ': ' + mapLink(x)) + '\n\n' + x.items.map(function (i) { return i.qty + ' x ' + i.name + (i.price == null ? '' : ', ' + money(i.price) + ' each' + (i.bulk ? ' (bulk)' : '')); }).join('\n') + '\n\n' + (x.open ? 'Some prices are not set yet.' : 'Total ' + money(x.total)) + (x.note ? '\nNote: ' + x.note : ''); }], receipt: ['Payment screenshot for ' + x.id, function () { return x.name + ', ' + x.phone; }], review: ['New review for ' + x.id, function () { return 'Open the admin to read it.'; }], message: ['New message from the website', function () { return x.name + ', ' + x.phone + '\n\n' + x.text; }] }[what];
       if (to && MailApp.getRemainingDailyQuota() > 0) MailApp.sendEmail(to, 'Geo Corner: ' + t[0], t[1]());
     } catch (e) { console.error(e); } // an email problem must never stop an order
   }

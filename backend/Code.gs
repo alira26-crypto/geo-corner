@@ -27,6 +27,12 @@ function priceOf(p) { // [what the customer pays, full price]
   var d = p.disc || 0;
   return [d ? (p.discType === 'fixed' ? Math.max(1, p.price - d) : Math.floor((p.price * (100 - d) + 50) / 100)) : p.price, p.price];
 }
+// Retail or bulk: the lowest price this many pieces earn. bulk is [{min, price}], fewest pieces first.
+var MAXQ = 20000;
+function tierFor(p, qty) { return (p.bulk || []).filter(function (t) { return qty >= t.min; }).pop() || null; }
+function priceFor(p, qty) { var x = priceOf(p), t = tierFor(p, qty); return t && (x[0] == null || t.price < x[0]) ? [t.price, Math.max(x[1] || 0, t.price), true] : [x[0], x[1], false]; }
+// What a person in the admin may do. The owner may do everything, and only the owner sees Users.
+var CAN = { orders: 'Orders and payments', products: 'Products, prices and categories', front: 'Front page', codes: 'Discount codes', talk: 'Reviews and messages', settings: 'Settings and payment accounts' };
 function totalUp(o) { // open = at least one price still has to be told to the customer
   o.open = o.items.some(function (i) { return i.price == null; });
   o.sub = o.items.reduce(function (a, i) { return a + (i.price || 0) * i.qty; }, 0);
@@ -69,7 +75,7 @@ function makeCore(db, env) {
   var open = function (o) {
     o = totalUp(o);
     var r = {}; ['id', 'name', 'phone', 'way', 'city', 'address', 'loc', 'note', 'pay', 'coupon', 'disc', 'extra', 'fee', 'status', 'at', 'log', 'courier', 'open', 'sub', 'saved', 'total', 'paid', 'due'].forEach(function (k) { r[k] = o[k]; });
-    r.items = o.items.map(function (i) { return { id: i.id, name: i.name, price: i.price, list: i.list, qty: i.qty }; });
+    r.items = o.items.map(function (i) { return { id: i.id, name: i.name, price: i.price, list: i.list, bulk: !!i.bulk, qty: i.qty }; });
     r.sent = (o.receipts || []).length; r.payInfo = payInfo(o);
     return r;
   };
@@ -79,9 +85,9 @@ function makeCore(db, env) {
     return items.map(function (i) {
       var p = db.get('products', S(i.id, 80)), q = Math.floor(Number(i.qty));
       if (!p || p.hidden) throw Bad('One item in your cart is no longer sold. Please remove it to continue.');
-      if (!(q >= 1 && q <= 500)) throw Bad('Please check the quantity of ' + p.name + '.');
-      var pr = priceOf(p);
-      return { id: S(i.id, 80), name: p.name, price: pr[0], list: pr[1], cost: p.cost == null ? null : p.cost, qty: q };
+      if (!(q >= 1 && q <= MAXQ)) throw Bad('Please check the quantity of ' + p.name + '.');
+      var pr = priceFor(p, q);
+      return { id: S(i.id, 80), name: p.name, price: pr[0], list: pr[1], bulk: pr[2], cost: p.cost == null ? null : p.cost, qty: q };
     });
   };
   var useCoupon = function (code, lines) {
@@ -100,12 +106,24 @@ function makeCore(db, env) {
   var need = function (id) { var o = db.get('orders', S(id, 40)); if (!o) throw Bad('This order is no longer here.'); return o; };
   var put = function (o) { totalUp(o); db.set('orders', o.id, o); return o; };
 
+  var tiers = function (l) {
+    var out = [];
+    (Array.isArray(l) ? l : []).slice(0, 4).forEach(function (t, i) {
+      var m = W(t && t.min, 'number of pieces', 'bm-' + i, MAXQ), p = W(t && t.price, 'bulk price', 'bp-' + i); if (m == null && p == null) return;
+      if (m == null) throw Bad('Please enter from how many pieces this price counts.', 'bm-' + i); if (m < 2) throw Bad('Bulk starts at 2 pieces or more.', 'bm-' + i); if (!p) throw Bad('Please enter the bulk price for one piece.', 'bp-' + i);
+      out.push({ min: m, price: p, i: i });
+    });
+    out.sort(function (a, b) { return a.min - b.min; });
+    for (var i = 1; i < out.length; i++) { if (out[i].min === out[i - 1].min) throw Bad('Two bulk prices start at the same number of pieces.', 'bm-' + out[i].i); if (out[i].price >= out[i - 1].price) throw Bad('More pieces must cost less for each one.', 'bp-' + out[i].i); }
+    return out.map(function (t) { return { min: t.min, price: t.price }; });
+  };
   var clean = {
     categories: function (d) { if (!S(d.name)) throw Bad('Please enter the category name.', 'name'); return { name: S(d.name, 60), art: S(d.art, 20) || 'wall', text: S(d.text, 200), img: pic(d.img), guideTitle: S(d.guideTitle, 100), guide: S(d.guide, 1000), ask: S(d.ask, 40), short: S(d.short, 20), calc: d.calc === 'led' || d.calc === 'batt' ? d.calc : '', sort: N(d.sort, 'order', 'sort') || 0, hidden: !!d.hidden }; },
     products: function (d, id) {
       if (!S(d.name)) throw Bad('Please enter the product name.', 'name');
       if (!db.get('categories', S(d.cat, 60))) throw Bad('Please choose a category.', 'cat');
-      var x = { name: S(d.name, 120), cat: S(d.cat, 60), art: S(d.art, 20) || 'wall', v: N(d.v, 'volts', 'v', 1000), a: N(d.a, 'amps', 'a', 1000), w: N(d.w, 'watts', 'w', 1e5), pin: S(d.pin, 80), fits: S(d.fits, 300), desc: S(d.desc, 1500), sku: S(d.sku, 40), end: S(d.end, 60), spot: !!d.spot, rows: (Array.isArray(d.rows) ? d.rows : []).filter(Array.isArray).map(function (r) { return [S(r[0], 40), S(r[1], 200)]; }).filter(function (r) { return r[0] && r[1]; }).slice(0, 12), price: W(d.price, 'price', 'price'), disc: W(d.disc, 'discount', 'disc') || 0, discType: d.discType === 'fixed' ? 'fixed' : 'percent', cost: W(d.cost, 'cost', 'cost'), stock: W(d.stock, 'stock', 'stock', 1e6), featured: !!d.featured, hidden: !!d.hidden, imgs: (d.imgs || []).map(pic).filter(Boolean).slice(0, 6), at: Number(d.at) || env.now() };
+      var x = { name: S(d.name, 120), cat: S(d.cat, 60), art: S(d.art, 20) || 'wall', v: N(d.v, 'volts', 'v', 1000), a: N(d.a, 'amps', 'a', 1000), w: N(d.w, 'watts', 'w', 1e5), pin: S(d.pin, 80), fits: S(d.fits, 300), desc: S(d.desc, 1500), sku: S(d.sku, 40), end: S(d.end, 60), spot: !!d.spot, rows: (Array.isArray(d.rows) ? d.rows : []).filter(Array.isArray).map(function (r) { return [S(r[0], 40), S(r[1], 200)]; }).filter(function (r) { return r[0] && r[1]; }).slice(0, 12), price: W(d.price, 'price', 'price'), bulk: tiers(d.bulk), disc: W(d.disc, 'discount', 'disc') || 0, discType: d.discType === 'fixed' ? 'fixed' : 'percent', cost: W(d.cost, 'cost', 'cost'), stock: W(d.stock, 'stock', 'stock', 1e6), featured: !!d.featured, hidden: !!d.hidden, imgs: (d.imgs || []).map(pic).filter(Boolean).slice(0, 6), at: Number(d.at) || env.now() };
+      if (x.price != null && x.bulk[0] && x.bulk[0].price >= x.price) throw Bad('The bulk price must be less than the retail price of ' + money(x.price) + '.', 'bp-0');
       if (x.price === 0) throw Bad('The price must be 1 or more. Leave it empty to show "Ask for price".', 'price');
       if (x.discType === 'percent' ? x.disc > 95 : x.price != null && x.disc >= x.price) throw Bad(x.discType === 'percent' ? 'The discount can be 95 percent at most.' : 'The discount must be less than the price.', 'disc');
       if (x.sku && db.list('products').some(function (p) { return p.id !== id && (p.sku || '').toLowerCase() === x.sku.toLowerCase(); })) throw Bad('Another product already uses this code.', 'sku');
@@ -216,10 +234,33 @@ function makeCore(db, env) {
       return r;
     }, login: function (d) { return env.login(d); }
   };
+  // Who may do what. Checked here, on the server side, and not only by hiding buttons.
+  var may = function (me, k) { return !!me.owner || (me.can || []).indexOf(k) > -1; };
+  var KEY = { products: 'products', categories: 'products', coupons: 'codes', reviews: 'talk', messages: 'talk', slides: 'front', ends: 'front', faults: 'front', faqs: 'front', rails: 'front' };
+  var allowed = function (me, d) {
+    if (me.owner || /^(all|password|logout)$/.test(d.op)) return true;
+    if (d.op === 'save' || d.op === 'del') return d.kind === 'settings' ? may(me, 'settings') || (d.op === 'save' && may(me, 'front')) : !!KEY[d.kind] && may(me, KEY[d.kind]);
+    if (/^(status|amounts|pay|unpay)$/.test(d.op)) return may(me, 'orders');
+    return d.op === 'upload' && (may(me, 'products') || may(me, 'front') || may(me, 'settings'));
+  };
+  var bare = function (r, me) { if (r && !may(me, 'products')) (Array.isArray(r.orders) ? r.orders : r.items ? [r] : []).forEach(function (o) { o.items = o.items.map(function (i) { var x = {}, k; for (k in i) if (k !== 'cost') x[k] = i[k]; return x; }); }); return r; };
   var own = {
-    all: function () { var r = { settings: settings() }; KINDS.forEach(function (k) { r[k] = db.list(k); }); r.orders.forEach(totalUp); r.orders.sort(function (a, b) { return b.at - a.at; }); return r; },
-    save: function (d) {
+    all: function (d, me) {
+      var r = { settings: settings(), me: { id: me.id || '', name: me.name || 'Owner', owner: !!me.owner, can: me.owner ? Object.keys(CAN) : me.can } }, no = { orders: 'orders', coupons: 'codes', reviews: 'talk', messages: 'talk' };
+      KINDS.forEach(function (k) { r[k] = no[k] && !may(me, no[k]) ? [] : db.list(k); }); r.orders.forEach(totalUp); r.orders.sort(function (a, b) { return b.at - a.at; });
+      if (!may(me, 'products')) r.products.forEach(function (p) { delete p.cost; }); return r;
+    },
+    users: function () { return env.users(); },
+    saveuser: function (d) {
+      var id = S(d.id, 30).toLowerCase(); if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(id)) throw Bad('Please use 3 or more small letters or numbers, without spaces.', 'id');
+      if (id === 'admin' || id === 'owner') throw Bad('This user name is for the owner. Please choose another.', 'id'); if (!S(d.name)) throw Bad('Please enter the name of the person.', 'name');
+      var can = Object.keys(CAN).filter(function (k) { return (d.can || []).indexOf(k) > -1; }); if (!can.length) throw Bad('Please tick at least one thing this person may do.');
+      return env.saveUser({ id: id, name: S(d.name, 60), can: can, on: d.on !== false }, d.password ? String(d.password) : '', !!d.fresh);
+    },
+    deluser: function (d) { return env.delUser(S(d.id, 30)); },
+    save: function (d, me) {
       if (!clean[d.kind]) throw Bad('This cannot be saved.');
+      if (d.kind === 'settings' && !may(me, 'settings')) { var only = {}; ['sections', 'checks', 'ledWatts', 'ledSpare'].forEach(function (k) { if (d.data && k in d.data) only[k] = d.data[k]; }); d.data = only; }
       var id = d.kind === 'settings' ? 'main' : S(d.id, 80);
       if (!/^[\w-]{1,80}$/.test(id)) throw Bad('Please use letters and numbers in the name.', 'name');
       if (d.fresh && db.get(d.kind, id)) throw Bad(d.kind === 'coupons' ? 'This code already exists.' : 'Something with this name already exists. Please choose another name.', d.kind === 'coupons' ? 'code' : 'name');
@@ -244,7 +285,7 @@ function makeCore(db, env) {
     },
     amounts: function (d) {
       var o = need(d.id);
-      (d.prices || []).forEach(function (v, i) { if (!o.items[i]) return; var n = W(v, 'price', 'pr-' + i); if (n === 0) throw Bad('The price must be 1 or more.', 'pr-' + i); if (n !== o.items[i].price) { o.items[i].price = n; if (n != null && !(o.items[i].list >= n)) o.items[i].list = n; } });
+      (d.prices || []).forEach(function (v, i) { if (!o.items[i]) return; var n = W(v, 'price', 'pr-' + i); if (n === 0) throw Bad('The price must be 1 or more.', 'pr-' + i); if (n !== o.items[i].price) { o.items[i].price = n; o.items[i].bulk = false; if (n != null && !(o.items[i].list >= n)) o.items[i].list = n; } });
       o.fee = W(d.fee, 'delivery charge', 'fee'); o.extra = W(d.extra, 'discount', 'extra') || 0; totalUp(o);
       if (o.disc + o.extra > o.sub) throw Bad('The discount is more than the order.', 'extra');
       if (o.due < 0) throw Bad('The customer has already paid ' + money(o.paid) + ', which is more than this total.', 'extra');
@@ -259,13 +300,13 @@ function makeCore(db, env) {
     },
     unpay: function (d) { var o = need(d.id); o.payments = (o.payments || []).filter(function (_, i) { return i !== Number(d.n); }); return put(o); },
     upload: function (d) { if (!/^data:image\/(png|jpeg|webp);base64,/.test(d.img || '') || d.img.length > 4e6) throw Bad('Please choose a picture smaller than 3 MB.'); return { url: env.save(d.img, true) }; },
-    password: function (d) { return env.password(d); },
+    password: function (d, me) { return env.password(d, me); },
     logout: function (d) { return env.logout(d); }
   };
   return function (d) {
     var has = function (o) { return Object.prototype.hasOwnProperty.call(o, d.op); };
     if (has(pub)) return pub[d.op](d);
-    if (has(own)) { if (!env.auth(d.token)) throw Bad('Please sign in again.', null, 'signin'); return own[d.op](d); }
+    if (has(own)) { var me = env.auth(d.token); if (!me) throw Bad('Please sign in again.', null, 'signin'); if (!allowed(me, d)) throw Bad('Your user does not have access to this. Please ask the owner.'); return bare(own[d.op](d, me), me); }
     throw Bad('This request is not known.');
   };
 }
@@ -273,10 +314,10 @@ function makeCore(db, env) {
 
 // ---- Google Sheet home of the shop. Run start() once, then Deploy > New deployment > Web app.
 // No password or key is written here: they are kept in this script's own properties.
-var HEAD = { orders: ['Date', 'Name', 'Mobile', 'City', 'Items', 'Total', 'Paid', 'Status'], products: ['Name', 'Price', 'Stock'], categories: ['Name'], coupons: ['Discount', 'On'], reviews: ['Name', 'Stars', 'Text', 'Status'], messages: ['Name', 'Mobile', 'Message', 'Status'], settings: ['Phone'], slides: ['Heading', 'On'], ends: ['Name', 'Size', 'Devices'], faults: ['Problem', 'Answer'], faqs: ['Question', 'Answer'], rails: ['Heading', 'Shows'] };
+var HEAD = { orders: ['Date', 'Name', 'Mobile', 'City', 'Items', 'Total', 'Paid', 'Status'], products: ['Name', 'Retail price', 'Stock', 'Bulk prices'], categories: ['Name'], coupons: ['Discount', 'On'], reviews: ['Name', 'Stars', 'Text', 'Status'], messages: ['Name', 'Mobile', 'Message', 'Status'], settings: ['Phone'], slides: ['Heading', 'On'], ends: ['Name', 'Size', 'Devices'], faults: ['Problem', 'Answer'], faqs: ['Question', 'Answer'], rails: ['Heading', 'Shows'] };
 var COLS = {
   orders: function (o) { return [Utilities.formatDate(new Date(o.at), 'Asia/Karachi', 'yyyy-MM-dd HH:mm'), o.name, o.phone, o.way === 'pickup' ? 'Collects' : o.city, o.items.map(function (i) { return i.qty + ' x ' + i.name; }).join(', '), o.open ? 'Price to set' : o.total, o.paid, o.status]; },
-  products: function (p) { return [p.name, p.price, p.stock]; }, categories: function (c) { return [c.name]; }, coupons: function (c) { return [c.value + (c.type === 'percent' ? '%' : ' Rs'), c.active ? 'Yes' : 'No']; },
+  products: function (p) { return [p.name, p.price, p.stock, (p.bulk || []).map(function (t) { return t.min + '+ pieces: ' + t.price; }).join(', ')]; }, categories: function (c) { return [c.name]; }, coupons: function (c) { return [c.value + (c.type === 'percent' ? '%' : ' Rs'), c.active ? 'Yes' : 'No']; },
   reviews: function (r) { return [r.name, r.stars, r.text, r.status]; }, messages: function (m) { return [m.name, m.phone, m.text, m.status]; }, settings: function (s) { return [s.phone]; }, slides: function (x) { return [x.title, x.hidden ? 'No' : 'Yes']; }, ends: function (x) { return [x.name, x.size, x.devices]; }, faults: function (x) { return [x.title, x.heading]; }, faqs: function (x) { return [x.q, x.a]; }, rails: function (x) { return [x.title, x.show]; }
 };
 var props = function () { return PropertiesService.getScriptProperties(); };
@@ -304,22 +345,48 @@ function sheetDb() {
 }
 function sha(t) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8)); }
 function hashPw(pw, salt) { var x = salt + pw; for (var i = 0; i < 1500; i++) x = sha(salt + x); return x; }
-function newToken() { var t = Utilities.getUuid() + Utilities.getUuid(); props().setProperty('t_' + sha(t), String(Date.now() + 30 * 864e5)); return { token: t }; }
-function dropTokens() { var all = props().getProperties(); Object.keys(all).forEach(function (k) { if (k.indexOf('t_') === 0) props().deleteProperty(k); }); }
-function setPw(pw) { pw = String(pw || ''); if (pw.length < 8 || pw.length > 200) throw Bad('Please use at least 8 characters.', 'password'); var salt = Utilities.getUuid(); props().setProperties({ salt: salt, hash: hashPw(pw, salt) }); dropTokens(); }
+// A session belongs to the owner ('') or to one user. Users live in this script's properties, passwords only as a hash.
+function newToken(uid) { var t = Utilities.getUuid() + Utilities.getUuid(); props().setProperty('t_' + sha(t), (Date.now() + 30 * 864e5) + '|' + (uid || '')); return { token: t }; }
+function getUser(id) { var t = /^[a-z0-9][a-z0-9._-]{2,29}$/.test(id) && props().getProperty('u_' + id); return t ? JSON.parse(t) : null; }
+function openUser(u) { return { id: u.id, name: u.name, can: u.can, on: u.on, at: u.at, seen: u.seen || null }; }
+function goodPw(pw) { pw = String(pw || ''); if (pw.length < 8 || pw.length > 200) throw Bad('Please use at least 8 characters.', 'password'); return pw; }
+function dropTokens(uid) { var all = props().getProperties(); Object.keys(all).forEach(function (k) { if (k.indexOf('t_') === 0 && (String(all[k]).split('|')[1] || '') === (uid || '')) props().deleteProperty(k); }); }
+function setPw(pw) { pw = goodPw(pw); var salt = Utilities.getUuid(); props().setProperties({ salt: salt, hash: hashPw(pw, salt) }); dropTokens(); }
 function limit(name, max, minutes) { var c = CacheService.getScriptCache(), k = 'l_' + name, n = Number(c.get(k) || 0) + 1; if (n > max) throw Bad('Too many tries. Please wait ' + minutes + ' minutes and try again.'); c.put(k, String(n), minutes * 60); }
 var ENV = {
   now: function () { return Date.now(); }, limit: limit,
   orderId: function () { var n = Number(props().getProperty('n') || 1000) + 1; props().setProperty('n', String(n)); return 'GC-' + n; },
-  auth: function (t) { var e = t && props().getProperty('t_' + sha(String(t))); return !!e && Number(e) > Date.now(); },
-  state: function (d) { return { started: !!props().getProperty('hash'), signedIn: ENV.auth(d.token) }; },
+  auth: function (t) {
+    var e = t && props().getProperty('t_' + sha(String(t))); if (!e) return null; e = String(e).split('|'); if (!(Number(e[0]) > Date.now())) return null;
+    if (!e[1]) return { owner: true }; var u = getUser(e[1]); return u && u.on ? { id: u.id, name: u.name, can: u.can } : null;
+  },
+  users: function () { var all = props().getProperties(); return Object.keys(all).filter(function (k) { return k.indexOf('u_') === 0; }).map(function (k) { return openUser(JSON.parse(all[k])); }).sort(function (a, b) { return a.name < b.name ? -1 : 1; }); },
+  saveUser: function (x, pw, fresh) {
+    var was = getUser(x.id); if (fresh && was) throw Bad('This user name is taken. Please choose another.', 'id'); if (!fresh && !was) throw Bad('This user is no longer here.');
+    if (!was && !pw) throw Bad('Please choose a password for this person.', 'password'); if (!was && ENV.users().length >= 30) throw Bad('You can have up to 30 users.');
+    var u = was || { at: Date.now() }; u.id = x.id; u.name = x.name; u.can = x.can; u.on = x.on; if (pw) { goodPw(pw); u.salt = Utilities.getUuid(); u.hash = hashPw(pw, u.salt); }
+    props().setProperty('u_' + u.id, JSON.stringify(u)); if (was && (pw || !u.on)) dropTokens(u.id); return openUser(u);
+  },
+  delUser: function (id) { if (getUser(id)) { props().deleteProperty('u_' + id); dropTokens(id); } return {}; },
+  state: function (d) { return { started: !!props().getProperty('hash'), signedIn: !!ENV.auth(d.token) }; },
   setup: function (d) {
     if (props().getProperty('hash')) throw Bad('The admin is already set up. Please sign in.');
     limit('setup', 8, 15); var c = props().getProperty('code'); if (!c || String(d.code || '').replace(/\D/g, '') !== c) throw Bad('This setup code is not right. It is in your Google Sheet, on the Start here page.', 'code');
     setPw(d.password); props().deleteProperty('code'); var s = book().getSheetByName('Start here'); if (s) s.getRange('B2').setValue('Used'); return newToken();
   },
-  login: function (d) { limit('login', 10, 15); var h = props().getProperty('hash'); if (!h || hashPw(String(d.password || ''), props().getProperty('salt')) !== h) throw Bad('This password is not right.', 'password'); CacheService.getScriptCache().remove('l_login'); return newToken(); },
-  password: function (d) { limit('login', 10, 15); if (hashPw(String(d.old || ''), props().getProperty('salt')) !== props().getProperty('hash')) throw Bad('The current password is not right.', 'old'); setPw(d.password); return newToken(); },
+  login: function (d) {
+    var id = String(d.user || '').trim().toLowerCase(); if (id === 'admin' || id === 'owner') id = ''; var u = id ? getUser(id) : { hash: props().getProperty('hash'), salt: props().getProperty('salt'), on: true }, l = 'login' + (u && id ? '_' + id : id ? '_x' : '');
+    limit(l, id && !u ? 60 : 10, 15);
+    if (!u || !u.hash || hashPw(String(d.password || ''), u.salt) !== u.hash) throw Bad('This user name or password is not right.', 'password');
+    if (!u.on) throw Bad('This user is switched off. Please ask the owner.', 'user');
+    CacheService.getScriptCache().remove('l_' + l); if (id) { u.seen = Date.now(); props().setProperty('u_' + id, JSON.stringify(u)); } return newToken(id);
+  },
+  password: function (d, me) {
+    var id = me.owner ? '' : me.id, u = id ? getUser(id) : { hash: props().getProperty('hash'), salt: props().getProperty('salt') }; limit('login' + (id ? '_' + id : ''), 10, 15);
+    if (hashPw(String(d.old || ''), u.salt) !== u.hash) throw Bad('The current password is not right.', 'old');
+    if (!id) { setPw(d.password); return newToken(); }
+    goodPw(d.password); u.salt = Utilities.getUuid(); u.hash = hashPw(d.password, u.salt); props().setProperty('u_' + id, JSON.stringify(u)); dropTokens(id); return newToken(id);
+  },
   logout: function (d) { props().deleteProperty('t_' + sha(String(d.token))); return {}; },
   save: function (url, open) { // product photos are public, payment screenshots stay private to the owner
     var m = /^data:(image\/(png|jpeg|webp));base64,(.+)$/.exec(url), name = open ? 'Geo Corner photos' : 'Geo Corner payment screenshots', it = DriveApp.getFoldersByName(name), dir = it.hasNext() ? it.next() : DriveApp.createFolder(name);
@@ -328,7 +395,7 @@ var ENV = {
   },
   notify: function (what, x) {
     try {
-      var to = Session.getEffectiveUser().getEmail(), t = { order: ['New order ' + x.id, function () { return x.name + ', ' + x.phone + '\n' + (x.way === 'pickup' ? 'Collects from the shop' : x.address + ', ' + x.city + '\n' + mapWords(x) + ': ' + mapLink(x)) + '\n\n' + x.items.map(function (i) { return i.qty + ' x ' + i.name; }).join('\n') + '\n\n' + (x.open ? 'Some prices are not set yet.' : 'Total ' + money(x.total)) + (x.note ? '\nNote: ' + x.note : ''); }], receipt: ['Payment screenshot for ' + x.id, function () { return x.name + ', ' + x.phone; }], review: ['New review for ' + x.id, function () { return 'Open the admin to read it.'; }], message: ['New message from the website', function () { return x.name + ', ' + x.phone + '\n\n' + x.text; }] }[what];
+      var to = Session.getEffectiveUser().getEmail(), t = { order: ['New order ' + x.id, function () { return x.name + ', ' + x.phone + '\n' + (x.way === 'pickup' ? 'Collects from the shop' : x.address + ', ' + x.city + '\n' + mapWords(x) + ': ' + mapLink(x)) + '\n\n' + x.items.map(function (i) { return i.qty + ' x ' + i.name + (i.price == null ? '' : ', ' + money(i.price) + ' each' + (i.bulk ? ' (bulk)' : '')); }).join('\n') + '\n\n' + (x.open ? 'Some prices are not set yet.' : 'Total ' + money(x.total)) + (x.note ? '\nNote: ' + x.note : ''); }], receipt: ['Payment screenshot for ' + x.id, function () { return x.name + ', ' + x.phone; }], review: ['New review for ' + x.id, function () { return 'Open the admin to read it.'; }], message: ['New message from the website', function () { return x.name + ', ' + x.phone + '\n\n' + x.text; }] }[what];
       if (to && MailApp.getRemainingDailyQuota() > 0) MailApp.sendEmail(to, 'Geo Corner: ' + t[0], t[1]());
     } catch (e) { console.error(e); } // an email problem must never stop an order
   }
