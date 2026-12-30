@@ -199,8 +199,8 @@ async function lookup(no, phone, b) {
 }
 const remember = o => { ME.mine = [[o.id, o.phone], ...ME.mine.filter(m => m[0] !== o.id)].slice(0, 12); box.set('mine', ME.mine); };
 /* ---------- the customer's place on the map ---------- */
-// Leaflet with OpenStreetMap: free and without a key. It asks for a light hand, so an address is looked up only on a press.
-let map, mapAt; const found = new Map(), wait = ms => new Promise(r => setTimeout(r, ms));
+// Leaflet with OpenStreetMap: free and without a key, for light use.
+let map, mapAt;
 const setLoc = l => { if (l) ME.draft.loc = l; else delete ME.draft.loc; const n = $('#loc-note'); if (n) n.innerHTML = locNote(); };
 const locSay = (t, bad) => { const n = $('#loc-note'); if (n) n.innerHTML = `<p class="${bad ? 'low' : 'mut'}">${h(t)}</p>`; };
 const leaflet = () => leaflet.p = leaflet.p || new Promise((ok, no) => {
@@ -220,33 +220,25 @@ async function showMap(lat, lng, zoom) {
   }
   mapAt = null; map.invalidateSize({ pan: false }); map.setView([lat, lng], zoom, { animate: false }); mapAt = map.getCenter();
 }
-// The full address first, then without the house number, then only the area.
-const addressTries = (address, city) => {
-  const bare = address.replace(/\b(house|flat|plot|shop|room|office|makan|h)\b\.?\s*(no\b\.?|number|#)?\s*[\w/-]*\d[\w/-]*/gi, ' '), parts = bare.split(/[,\n]+/).map(x => x.trim()).filter(x => letters(x) > 2), w = bare.replace(/,/g, ' ').trim().split(/\s+/);
-  return [address.replace(/\s+/g, ' ').trim(), parts.join(', '), parts.slice(-1)[0], w.length > 2 && w.slice(-2).join(' ')].filter((x, i, l) => x && letters(x) > 2 && l.indexOf(x) === i).slice(0, 4).map(x => x.toLowerCase().includes(city.toLowerCase()) ? x : x + ', ' + city);
+// Where the map opens: the middle of the area or city that was typed. Only a starting view, nothing is sent anywhere.
+const AREAS = { 'johar town': [31.4697, 74.2728], 'model town': [31.4835, 74.3256], 'faisal town': [31.478, 74.304], 'garden town': [31.5, 74.322], 'iqbal town': [31.5103, 74.2866], 'wapda town': [31.4316, 74.265], 'bahria town': [31.367, 74.184], 'valencia': [31.4, 74.256], 'township': [31.45, 74.305], 'gulberg': [31.5102, 74.3441], 'samanabad': [31.535, 74.298], 'sabzazar': [31.517, 74.268], 'ichhra': [31.533, 74.318], 'cantt': [31.517, 74.385], 'dha': [31.475, 74.4], 'defence': [31.475, 74.4], 'baghbanpura': [31.581, 74.376], 'shahdara': [31.622, 74.284], 'hall road': [31.5637, 74.3183] };
+const CITIES = { lahore: [31.5204, 74.3587], karachi: [24.8607, 67.0011], islamabad: [33.6844, 73.0479], rawalpindi: [33.5651, 73.0169], faisalabad: [31.4504, 73.135], multan: [30.1575, 71.5249], gujranwala: [32.1877, 74.1945], sialkot: [32.4945, 74.5229], peshawar: [34.0151, 71.5249], quetta: [30.1798, 66.975], hyderabad: [25.396, 68.3578], bahawalpur: [29.3956, 71.6836], sargodha: [32.0836, 72.6711], gujrat: [32.5731, 74.1005], sahiwal: [30.6682, 73.1114], sheikhupura: [31.7131, 73.9783], jhelum: [32.9425, 73.7257], abbottabad: [34.1688, 73.2215], 'rahim yar khan': [28.4212, 70.2989], sukkur: [27.7052, 68.8574] };
+const startAt = (address, city) => {
+  const c = city.trim().toLowerCase(), a = ' ' + address.toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ', k = (!c || c === 'lahore') && Object.keys(AREAS).find(k => a.includes(' ' + k + ' '));
+  return k ? [...AREAS[k], 14] : c && !CITIES[c] ? [30.4, 69.4, 6] : [...CITIES[c || 'lahore'], 12];
 };
-async function lookUp(q) {
-  if (found.has(q)) return found.get(q); const gap = 1100 - (Date.now() - (lookUp.t || 0)); if (gap > 0) await wait(gap); lookUp.t = Date.now();
-  const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=pk&q=' + encodeURIComponent(q)); if (!r.ok) throw Error('map search ' + r.status);
-  const x = (await r.json())[0], p = x ? { lat: +x.lat, lng: +x.lon } : null; found.set(q, p); return p;
-}
 Object.assign(A, {
   async locme(b) {
-    if (!navigator.geolocation) return locSay('This browser cannot share your location. Find your address on the map instead.', true);
+    if (!navigator.geolocation) return locSay('This browser cannot share your location. Put a pin on the map instead.', true);
     b.disabled = true; locSay('Looking for you. Please press Allow if your phone asks.');
     try {
       const { coords: c } = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }));
       setLoc({ lat: c.latitude, lng: c.longitude, how: c.accuracy > 100 ? 'rough' : 'gps' }); await showMap(c.latitude, c.longitude, c.accuracy > 1500 ? 13 : 17);
-    } catch (e) { if (e.user) return oops(e); locSay(e.code === 1 ? 'Your phone did not allow it. Switch location on for this site, or find your address on the map.' : 'We could not find you. Switch on location (GPS) and try again, or find your address on the map.', true); } finally { b.disabled = false; }
+    } catch (e) { if (e.user) return oops(e); locSay(e.code === 1 ? 'Your phone did not allow it. Switch location on for this site, or put a pin on the map.' : 'We could not find you. Switch on location (GPS) and try again, or put a pin on the map.', true); } finally { b.disabled = false; }
   },
   async locfind(b) {
-    const a = $('#o-address').value.trim(), city = $('#o-city').value.trim(); if (letters(city) < 3 || letters(a) < 3) { locSay('Please write your city and address first, then press this again.', true); return $(letters(city) < 3 ? '#o-city' : '#o-address').focus(); }
-    b.disabled = true; locSay('Looking for your address.');
-    try {
-      let p = null; for (const q of addressTries(a, city)) if (p = await lookUp(q)) break;
-      if (p) { await showMap(p.lat, p.lng, 17); setLoc({ ...p, how: 'rough' }); }
-      else { p = await lookUp(city) || { lat: 31.5204, lng: 74.3587 }; await showMap(p.lat, p.lng, 13); setLoc(null); locSay('The map does not know this address. Zoom in, find your street and put the pin on your gate.'); }
-    } catch (e) { if (e.user) { locSay(e.message, true); return; } const l = ME.draft.loc || S.settings; try { await showMap(+l.lat, +l.lng, 13); setLoc(null); locSay('The search did not answer. Move the map to your street and put the pin on your gate.'); } catch (x) { locSay(x.message, true); } } finally { b.disabled = false; }
+    b.disabled = true; const l = ME.draft.loc;
+    try { await showMap(...(l ? [l.lat, l.lng, 17] : startAt($('#o-address').value, $('#o-city').value))); if (!l) locSay('Zoom in with + and move the map until the pin is on your gate.'); } catch (e) { locSay(e.message, true); } finally { b.disabled = false; }
   },
   locok() { const l = ME.draft.loc; if (!l) return; if (map && map.getZoom() < 16) return toast('Please zoom in until you see your street.', true); setLoc({ ...l, how: 'pin' }); },
   locdel() { setLoc(null); mapAt = null; $('#locmap').hidden = true; }
@@ -284,7 +276,7 @@ document.addEventListener('input', e => {
     if (n === 'cat') { const p = S.products.find(p => p.cat === mt.cat && p.featured) || S.products.find(p => p.cat === mt.cat); mt.v = p?.v ?? ''; mt.a = p?.a ?? ''; $('#m-v').value = mt.v; $('#m-a').value = mt.a; }
     const r = finderResult(); $('#mled').className = 'led ' + r.on; $('#mres').innerHTML = r.html; }
   if (fm?.dataset.f === 'order' && e.target.name !== 'coupon') { ME.draft = { ...ME.draft, ...Object.fromEntries(new FormData(fm)) }; box.set('draft', { ...ME.draft, loc: undefined }); // a pin is for one order, so it is not kept on the phone
-    if (/^(address|city)$/.test(e.target.name) && ME.draft.loc?.how === 'rough') setLoc(null); }
+  }
 });
 document.addEventListener('change', async e => {
   const t = e.target;

@@ -28,7 +28,7 @@ Every part comes from data and is edited in admin, Front page: order and names o
 The pictures `pin-*`, `end-*` and `cable-*` in `src/photos` are computer made (Blender), not photos of stock. A photo added in admin takes their place.
 
 ## Delivery location
-At checkout a customer can share the phone's location or pin the address on a map. The order then carries `loc` with `how`: `gps`, `pin` or `rough` (not checked by the customer). Without a pin, the order links a Google Maps search of the address. The map is Leaflet (BSD) with OpenStreetMap tiles and its Nominatim search: free for light use only, so a busy shop should move to a paid map.
+At checkout a customer can share the phone's location or pin the address on a map. The order then carries `loc` with `how`: `gps`, `pin` or `rough` (not checked by the customer). Without a pin, the order links a Google Maps search of the address. The map is Leaflet (BSD) with OpenStreetMap tiles. They are free for light use only (https://operations.osmfoundation.org/policies/tiles/), so a busy shop should move to a paid map. Addresses are not looked up by any service on the site.
 
 ## Tests
 `node --test tests/*.mjs`
