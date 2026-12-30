@@ -15,6 +15,7 @@ const v = crypto.createHash('sha1').update(js + rd('style.css') + rd('admin.js')
 const min = (t, loader) => transformSync(t, { loader, minify: true, charset: 'utf8', target: ['chrome70', 'safari13', 'firefox72'], supported: { destructuring: true }, logLevel: 'error' }).code;
 w('static/shop.js', min(js, 'js')); w('static/style.css', min(rd('style.css'), 'css')); w('static/admin.js', min(rd('admin.js'), 'js')); w('static/admin.css', min(rd('admin.css'), 'css')); w('static/data.js', 'window.DATA=' + JSON.stringify(DATA) + ';');
 fs.cpSync(new URL('./src/photos', import.meta.url), new URL('photos', out), { recursive: true });
+for (const x of ['leaflet.js', 'leaflet.css']) w('static/' + x, fs.readFileSync(new URL('./node_modules/leaflet/dist/' + x, import.meta.url), 'utf8').replace(/\n\/\/# sourceMappingURL.*$/m, '')); // the map at checkout, loaded only when asked for
 fs.copyFileSync(new URL('./src/archivo.woff2', import.meta.url), new URL('static/archivo.woff2', out));
 const gs = '// Geo Corner, code for Google Apps Script. Built from src/core.js and src/sheet.gs: change those, then run node build.mjs.\n' + rd('core.js').replace(/^if \(typeof module.*$/gm, '') + '\n' + rd('sheet.gs');
 fs.writeFileSync(new URL('./backend/Code.gs', import.meta.url), gs); w('static/sheet-code.txt', gs);

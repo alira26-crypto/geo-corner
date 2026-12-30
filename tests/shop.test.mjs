@@ -106,3 +106,9 @@ test('sections made by the owner', () => {
   g.a('save', { kind: 'categories', id: 'empty', data: { name: 'Empty', calc: 'evil' } }); assert.equal(g.a('all').categories.find(c => c.id === 'empty').calc, ''); g.a('save', { kind: 'rails', id: 'x2', data: { title: 'E', show: 'c-empty' } });
   assert.match(g.call('del', { token: t, kind: 'categories', id: 'empty' }).error, /section on the front page/); g.a('del', { kind: 'rails', id: 'x2' }); g.a('del', { kind: 'categories', id: 'empty' });
 });
+test('delivery location', () => {
+  const g = ready(), o = (loc, x = {}) => g.ok('order', { ...who, ...x, items: item, key: Math.random() + 'k', loc });
+  assert.deepEqual({ ...o({ lat: '31.46971234', lng: 74.2728, how: 'gps' }).loc }, { lat: 31.469712, lng: 74.2728, how: 'gps' });
+  for (const l of [undefined, null, {}, { lat: 'x', lng: 1 }, { lat: 91, lng: 1 }, { lat: 0, lng: 0 }, 'x']) assert.equal(o(l).loc, null);
+  assert.equal(o({ lat: 31, lng: 74, how: '<b>' }).loc.how, 'rough'); assert.equal(o({ lat: 31, lng: 74, how: 'pin' }, { way: 'pickup', pay: 'shop' }).loc, null);
+});

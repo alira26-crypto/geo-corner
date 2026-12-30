@@ -61,7 +61,7 @@ function draw() {
   const made = last === undefined && !LIVE && !ME.note && !calm && !no && !location.search && !ME.cart.length && !ME.saved.length && !ME.seen.length && !ME.mine.length && !Object.keys(ME.draft).length && $('#main') && document.querySelector('link[rel=canonical]')?.href === ORIGIN + u(r);
   if (made) { const o = openNow(); $$('.now').forEach(x => x.innerHTML = nowTag(o)); }
   else $('#app').innerHTML = header(r) + `<main id="main" tabindex="-1">${viewOf(r, no)}</main>` + footer();
-  document.title = titleOf(r); sliders(); fills();
+  document.title = titleOf(r); sliders(); fills(); if (ME.draft.loc && $('#lmap')) showMap(ME.draft.loc.lat, ME.draft.loc.lng, 17).catch(() => {});
   if (r.startsWith('p-') && P(cur.id) && ME.seen[0] !== cur.id) { ME.seen = [cur.id, ...ME.seen.filter(x => x !== cur.id)].slice(0, 13); box.set('seen', ME.seen); }
   if (last !== r) { shut(); if (last !== undefined) { scrollTo(0, moved ? 0 : spots[r] || 0); if (moved) $('#main').focus({ preventScroll: true }); } moved = false; }
   last = r;
@@ -198,6 +198,59 @@ async function lookup(no, phone, b) {
   b.disabled = false;
 }
 const remember = o => { ME.mine = [[o.id, o.phone], ...ME.mine.filter(m => m[0] !== o.id)].slice(0, 12); box.set('mine', ME.mine); };
+/* ---------- the customer's place on the map ---------- */
+// Leaflet with OpenStreetMap: free and without a key. It asks for a light hand, so an address is looked up only on a press.
+let map, mapAt; const found = new Map(), wait = ms => new Promise(r => setTimeout(r, ms));
+const setLoc = l => { if (l) ME.draft.loc = l; else delete ME.draft.loc; const n = $('#loc-note'); if (n) n.innerHTML = locNote(); };
+const locSay = (t, bad) => { const n = $('#loc-note'); if (n) n.innerHTML = `<p class="${bad ? 'low' : 'mut'}">${h(t)}</p>`; };
+const leaflet = () => leaflet.p = leaflet.p || new Promise((ok, no) => {
+  const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = BASE + 'static/leaflet.css'; const s = document.createElement('script'); s.src = BASE + 'static/leaflet.js'; s.onload = ok; s.onerror = () => { leaflet.p = null; no(Bad('The map did not load. Please check your internet and try again.')); }; document.head.append(c, s);
+});
+async function showMap(lat, lng, zoom) {
+  await leaflet(); const box = $('#lmap'); if (!box) return; $('#locmap').hidden = false;
+  if (!map || map.getContainer() !== box) {
+    if (map) { try { map.remove(); } catch {} }
+    map = L.map(box, { scrollWheelZoom: false, zoomAnimation: false, fadeAnimation: false }); map.attributionControl.setPrefix(false);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(map);
+    map.on('click', e => map.panTo(e.latlng, { animate: false }));
+    map.on('moveend', () => { // the place under the pin counts once the customer has moved the map
+      if (!mapAt) return; const c = map.getCenter(), a = map.project(c), b = map.project(mapAt); if (Math.hypot(a.x - b.x, a.y - b.y) < 4) return;
+      if (map.getZoom() < 16) { setLoc(null); locSay('Zoom in with + until you see your street, then put the pin on your gate.'); } else setLoc({ lat: c.lat, lng: c.lng, how: 'pin' });
+    });
+  }
+  mapAt = null; map.invalidateSize({ pan: false }); map.setView([lat, lng], zoom, { animate: false }); mapAt = map.getCenter();
+}
+// The full address first, then without the house number, then only the area.
+const addressTries = (address, city) => {
+  const bare = address.replace(/\b(house|flat|plot|shop|room|office|makan|h)\b\.?\s*(no\b\.?|number|#)?\s*[\w/-]*\d[\w/-]*/gi, ' '), parts = bare.split(/[,\n]+/).map(x => x.trim()).filter(x => letters(x) > 2), w = bare.replace(/,/g, ' ').trim().split(/\s+/);
+  return [address.replace(/\s+/g, ' ').trim(), parts.join(', '), parts.slice(-1)[0], w.length > 2 && w.slice(-2).join(' ')].filter((x, i, l) => x && letters(x) > 2 && l.indexOf(x) === i).slice(0, 4).map(x => x.toLowerCase().includes(city.toLowerCase()) ? x : x + ', ' + city);
+};
+async function lookUp(q) {
+  if (found.has(q)) return found.get(q); const gap = 1100 - (Date.now() - (lookUp.t || 0)); if (gap > 0) await wait(gap); lookUp.t = Date.now();
+  const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=pk&q=' + encodeURIComponent(q)); if (!r.ok) throw Error('map search ' + r.status);
+  const x = (await r.json())[0], p = x ? { lat: +x.lat, lng: +x.lon } : null; found.set(q, p); return p;
+}
+Object.assign(A, {
+  async locme(b) {
+    if (!navigator.geolocation) return locSay('This browser cannot share your location. Find your address on the map instead.', true);
+    b.disabled = true; locSay('Looking for you. Please press Allow if your phone asks.');
+    try {
+      const { coords: c } = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }));
+      setLoc({ lat: c.latitude, lng: c.longitude, how: c.accuracy > 100 ? 'rough' : 'gps' }); await showMap(c.latitude, c.longitude, c.accuracy > 1500 ? 13 : 17);
+    } catch (e) { if (e.user) return oops(e); locSay(e.code === 1 ? 'Your phone did not allow it. Switch location on for this site, or find your address on the map.' : 'We could not find you. Switch on location (GPS) and try again, or find your address on the map.', true); } finally { b.disabled = false; }
+  },
+  async locfind(b) {
+    const a = $('#o-address').value.trim(), city = $('#o-city').value.trim(); if (letters(city) < 3 || letters(a) < 3) { locSay('Please write your city and address first, then press this again.', true); return $(letters(city) < 3 ? '#o-city' : '#o-address').focus(); }
+    b.disabled = true; locSay('Looking for your address.');
+    try {
+      let p = null; for (const q of addressTries(a, city)) if (p = await lookUp(q)) break;
+      if (p) { await showMap(p.lat, p.lng, 17); setLoc({ ...p, how: 'rough' }); }
+      else { p = await lookUp(city) || { lat: 31.5204, lng: 74.3587 }; await showMap(p.lat, p.lng, 13); setLoc(null); locSay('The map does not know this address. Zoom in, find your street and put the pin on your gate.'); }
+    } catch (e) { if (e.user) { locSay(e.message, true); return; } const l = ME.draft.loc || S.settings; try { await showMap(+l.lat, +l.lng, 13); setLoc(null); locSay('The search did not answer. Move the map to your street and put the pin on your gate.'); } catch (x) { locSay(x.message, true); } } finally { b.disabled = false; }
+  },
+  locok() { const l = ME.draft.loc; if (!l) return; if (map && map.getZoom() < 16) return toast('Please zoom in until you see your street.', true); setLoc({ ...l, how: 'pin' }); },
+  locdel() { setLoc(null); mapAt = null; $('#locmap').hidden = true; }
+});
 const F = {
   find(d, fm) { f = { ...F0, q: d.q.trim() }; if (!f.q) return $('input', fm).focus(); go('shop'); },
   match(d) { const v = +d.v; if (!v) return $('#m-v').focus(); f = { ...F0, v: String(v), a: +d.a ? String(+d.a) : '' }; go('c-' + d.cat); },
@@ -205,7 +258,7 @@ const F = {
     const b = $('#place'), was = b.innerHTML; b.disabled = true; b.textContent = LIVE ? 'Placing your order' : 'Opening WhatsApp';
     const key = box.get('key') || Math.random().toString(36).slice(2) + Date.now().toString(36); box.set('key', key);
     try {
-      const o = cur.order = await api('order', { ...d, coupon: ME.coupon?.code, items: ME.cart, key });
+      const o = cur.order = await api('order', { ...d, loc: ME.draft.loc, coupon: ME.coupon?.code, items: ME.cart, key });
       if (!LIVE) { const a = document.createElement('a'); a.href = wa(orderText(o)); a.target = '_blank'; a.rel = 'noopener'; a.click(); }
       ME.cart = []; cartSave(); box.set('key', null); ME.draft = { ...d, note: '' }; box.set('draft', ME.draft); remember(o);
       count('Purchase', { value: o.total, transaction_id: o.id, content_ids: o.items.map(i => i.id), content_type: 'product' }); go('done'); load();
@@ -230,7 +283,8 @@ document.addEventListener('input', e => {
   if (fm?.dataset.f === 'match') { hold($('#track'), 6e5); const n = e.target.name; if (n !== 'cat') e.target.value = e.target.value.replace(',', '.').replace(/[^\d.]/g, ''); mt[n] = e.target.value;
     if (n === 'cat') { const p = S.products.find(p => p.cat === mt.cat && p.featured) || S.products.find(p => p.cat === mt.cat); mt.v = p?.v ?? ''; mt.a = p?.a ?? ''; $('#m-v').value = mt.v; $('#m-a').value = mt.a; }
     const r = finderResult(); $('#mled').className = 'led ' + r.on; $('#mres').innerHTML = r.html; }
-  if (fm?.dataset.f === 'order' && e.target.name !== 'coupon') { ME.draft = { ...ME.draft, ...Object.fromEntries(new FormData(fm)) }; box.set('draft', ME.draft); }
+  if (fm?.dataset.f === 'order' && e.target.name !== 'coupon') { ME.draft = { ...ME.draft, ...Object.fromEntries(new FormData(fm)) }; box.set('draft', { ...ME.draft, loc: undefined }); // a pin is for one order, so it is not kept on the phone
+    if (/^(address|city)$/.test(e.target.name) && ME.draft.loc?.how === 'rough') setLoc(null); }
 });
 document.addEventListener('change', async e => {
   const t = e.target;

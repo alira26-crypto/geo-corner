@@ -9,6 +9,13 @@ var SECTIONS = ['strip', 'kinds', 'spot', 'sale', 'pick', 'ends', 'checks', 'cal
 
 function Bad(m, field, code) { var e = new Error(m); e.user = true; e.field = field; e.code = code; return e; }
 function money(n) { return 'Rs ' + String(Math.round(n || 0)).replace(/\B(?=(\d{3})+$)/g, ','); }
+// Where the rider goes: the pin of the customer, or a Google Maps search of the written address.
+function mapLink(o) { return o.way === 'pickup' ? '' : 'https://www.google.com/maps/search/?api=1&query=' + (o.loc ? o.loc.lat + ',' + o.loc.lng : encodeURIComponent(o.address + ', ' + o.city + ', Pakistan')); }
+function mapWords(o) { return !o.loc ? 'Map search of the address, no pin' : o.loc.how === 'rough' ? 'Rough location, please confirm' : 'Exact location'; }
+function cleanLoc(l) {
+  if (!l || l.lat == null || l.lng == null) return null; var a = Number(l.lat), b = Number(l.lng); if (!(Math.abs(a) <= 90 && Math.abs(b) <= 180) || (!a && !b)) return null;
+  return { lat: Math.round(a * 1e6) / 1e6, lng: Math.round(b * 1e6) / 1e6, how: l.how === 'gps' || l.how === 'pin' ? l.how : 'rough' };
+}
 function cleanPhone(v, field) {
   var n = String(v || '').replace(/\D/g, '').replace(/^(0092|92|0)/, '');
   if (!/^3\d{9}$/.test(n)) throw Bad('Please enter a mobile number like 0300 1234567.', field || 'phone');
@@ -60,7 +67,7 @@ function makeCore(db, env) {
   // What the customer may see of an order
   var open = function (o) {
     o = totalUp(o);
-    var r = {}; ['id', 'name', 'phone', 'way', 'city', 'address', 'note', 'pay', 'coupon', 'disc', 'extra', 'fee', 'status', 'at', 'log', 'courier', 'open', 'sub', 'saved', 'total', 'paid', 'due'].forEach(function (k) { r[k] = o[k]; });
+    var r = {}; ['id', 'name', 'phone', 'way', 'city', 'address', 'loc', 'note', 'pay', 'coupon', 'disc', 'extra', 'fee', 'status', 'at', 'log', 'courier', 'open', 'sub', 'saved', 'total', 'paid', 'due'].forEach(function (k) { r[k] = o[k]; });
     r.items = o.items.map(function (i) { return { id: i.id, name: i.name, price: i.price, list: i.list, qty: i.qty }; });
     r.sent = (o.receipts || []).length; r.payInfo = payInfo(o);
     return r;
@@ -177,7 +184,7 @@ function makeCore(db, env) {
       Object.keys(want).forEach(function (id) { var p = db.get('products', id); if (p.stock != null && p.stock < want[id]) throw Bad(p.stock < 1 ? p.name + ' is sold out at the moment.' : 'Only ' + p.stock + ' left of ' + p.name + '. Please lower the quantity.'); });
       var c = useCoupon(d.coupon, items), s = settings(), anyOpen = items.some(function (i) { return i.price == null; }), sub = items.reduce(function (a, i) { return a + (i.price || 0) * i.qty; }, 0);
       var fee = way === 'pickup' ? 0 : !anyOpen && s.freeOver != null && sub - c.disc >= s.freeOver ? 0 : s.deliveryFee == null ? null : s.deliveryFee, at = env.now();
-      var o = put({ id: env.orderId(db), key: key, name: name, phone: ph, way: way, city: way === 'pickup' ? '' : city, address: way === 'pickup' ? '' : address, note: S(d.note, 500), pay: d.pay, items: items, coupon: c.code, disc: c.disc, extra: 0, fee: fee, status: 'new', at: at, log: [['new', at]], payments: [], receipts: [], courier: null });
+      var o = put({ id: env.orderId(db), key: key, name: name, phone: ph, way: way, city: way === 'pickup' ? '' : city, address: way === 'pickup' ? '' : address, loc: way === 'pickup' ? null : cleanLoc(d.loc), note: S(d.note, 500), pay: d.pay, items: items, coupon: c.code, disc: c.disc, extra: 0, fee: fee, status: 'new', at: at, log: [['new', at]], payments: [], receipts: [], courier: null });
       moveStock(o, -1); env.notify('order', o);
       return open(o);
     },

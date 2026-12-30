@@ -12,3 +12,5 @@
 @media print{.adm{display:block}.adm aside{display:none}.adm main{padding:0}}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.secl{display:grid;border-top:2px solid var(--ink)}.secl li{display:grid;grid-template-columns:auto auto minmax(0,1fr) minmax(0,1.3fr);gap:14px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}.secl .mv{display:flex}.secl .mv .ic{transform:rotate(90deg)}.secl .tick{min-height:50px}.secl small{margin:0}.ownr{grid-column:3/-1;align-self:center}.ownr small{display:block}
 @media(max-width:700px){.secl li{grid-template-columns:auto auto 1fr;align-items:center}.secl li>label[for]{grid-column:1/-1}}
+
+.locr{display:flex;margin-top:8px}

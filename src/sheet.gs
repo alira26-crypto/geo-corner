@@ -55,7 +55,7 @@ var ENV = {
   },
   notify: function (what, x) {
     try {
-      var to = Session.getEffectiveUser().getEmail(), t = { order: ['New order ' + x.id, function () { return x.name + ', ' + x.phone + '\n' + (x.way === 'pickup' ? 'Collects from the shop' : x.address + ', ' + x.city) + '\n\n' + x.items.map(function (i) { return i.qty + ' x ' + i.name; }).join('\n') + '\n\n' + (x.open ? 'Some prices are not set yet.' : 'Total ' + money(x.total)) + (x.note ? '\nNote: ' + x.note : ''); }], receipt: ['Payment screenshot for ' + x.id, function () { return x.name + ', ' + x.phone; }], review: ['New review for ' + x.id, function () { return 'Open the admin to read it.'; }], message: ['New message from the website', function () { return x.name + ', ' + x.phone + '\n\n' + x.text; }] }[what];
+      var to = Session.getEffectiveUser().getEmail(), t = { order: ['New order ' + x.id, function () { return x.name + ', ' + x.phone + '\n' + (x.way === 'pickup' ? 'Collects from the shop' : x.address + ', ' + x.city + '\n' + mapWords(x) + ': ' + mapLink(x)) + '\n\n' + x.items.map(function (i) { return i.qty + ' x ' + i.name; }).join('\n') + '\n\n' + (x.open ? 'Some prices are not set yet.' : 'Total ' + money(x.total)) + (x.note ? '\nNote: ' + x.note : ''); }], receipt: ['Payment screenshot for ' + x.id, function () { return x.name + ', ' + x.phone; }], review: ['New review for ' + x.id, function () { return 'Open the admin to read it.'; }], message: ['New message from the website', function () { return x.name + ', ' + x.phone + '\n\n' + x.text; }] }[what];
       if (to && MailApp.getRemainingDailyQuota() > 0) MailApp.sendEmail(to, 'Geo Corner: ' + t[0], t[1]());
     } catch (e) { console.error(e); } // an email problem must never stop an order
   }
