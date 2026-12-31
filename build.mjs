@@ -26,12 +26,17 @@ ctx.DATA = JSON.parse(JSON.stringify(DATA)); ctx.base = base; ctx.origin = new U
 vm.runInContext("BASE=base;ORIGIN=origin;S={settings:DATA.settings,categories:DATA.categories,products:DATA.products,slides:DATA.slides,ends:DATA.ends,faults:DATA.faults,faqs:DATA.faqs,rails:DATA.rails,reviews:[]};S.settings.pays=S.settings.pays.filter(p=>p.on);DATA.categories.forEach(c=>KNOWN['c-'+c.id]=1);DATA.products.forEach(p=>KNOWN['p-'+p.id]=1);", ctx);
 const e = ctx.esc, s = data.settings, days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], abs = r => ctx.ORIGIN + ctx.u(r);
 const store = { '@context': 'https://schema.org', '@type': 'ElectronicsStore', '@id': SITE + '/#shop', name: s.name, description: 'Chargers and power supplies for laptops, routers, LED lights, batteries, electric scooties and torches.', url: SITE + '/', image: SITE + '/icons/share.png', logo: SITE + '/icons/512.png', telephone: s.phone, address: { '@type': 'PostalAddress', streetAddress: 'Al-Khalil Centre, 16 Hall Road', addressLocality: 'Lahore', addressRegion: 'Punjab', postalCode: '54000', addressCountry: 'PK' }, geo: { '@type': 'GeoCoordinates', latitude: s.lat, longitude: s.lng }, hasMap: 'https://www.google.com/maps/place/?q=place_id:' + s.place, openingHoursSpecification: s.hours.map((h, i) => h && { '@type': 'OpeningHoursSpecification', dayOfWeek: days[i], opens: String(h[0]).padStart(2, '0') + ':00', closes: String(h[1]).padStart(2, '0') + ':00' }).filter(Boolean) };
+// The browser may run only our own files. The admin is stricter still: no statistics scripts. Another site cannot show our pages inside its own.
+const boot = `window.ROOT=${JSON.stringify(base)};window.V_="${v}";if(self!==top){document.documentElement.hidden=true;try{top.location=self.location.href}catch(e){}}`, bootHash = crypto.createHash('sha256').update(boot).digest('base64');
+const csp = r => { const st = r !== 'admin'; return [`default-src 'none'`, `script-src 'self' 'sha256-${bootHash}'${st ? ' https://www.googletagmanager.com https://connect.facebook.net' : ''}`, `style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob: https:`, `font-src 'self'`, `connect-src 'self' https://script.google.com https://script.googleusercontent.com${st ? ' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://www.facebook.com' : ''}`, st ? `frame-src https://maps.google.com https://www.google.com` : `frame-src 'none'`, `manifest-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`].join('; '); };
 const page = (r, { desc, ld = [], noindex }) => {
   const title = ctx.titleOf(r), url = r === 'lost' ? '' : abs(r), body = r === 'admin' ? '' : ctx.header(r) + `<main id="main" tabindex="-1">${ctx.viewOf(r)}</main>` + ctx.footer();
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${csp(r)}">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>${e(title)}</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="${e(desc)}">
@@ -45,7 +50,7 @@ ${ld.map(x => `<script type="application/ld+json">${JSON.stringify(x).replace(/<
 </head>
 <body>
 <div id="app">${body}</div><div id="layer"></div><div id="toast" role="status" aria-live="polite"></div>
-<script>window.ROOT=${JSON.stringify(base)};window.V_="${v}"</script>
+<script>${boot}</script>
 <script src="${base}config.js" defer></script><script src="${base}static/data.js?${v}" defer></script><script src="${base}static/shop.js?${v}" defer></script>
 </body>
 </html>

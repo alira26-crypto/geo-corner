@@ -51,6 +51,7 @@ function fits(p, v, a) {
 /* db: get(kind,id) -> {id,...} or null, set(kind,id,obj) del(kind,id) list(kind) -> [{id,...}]
    env: now() orderId(db) auth(token) save(dataUrl,isPublic) notify(what,record) limit(name,max,minutes) + account functions */
 function makeCore(db, env) {
+  var has = function (o, k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); };
   var S = function (v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, max || 200); };
   var N = function (v, what, field, max) {
     if (v === '' || v == null) return null;
@@ -65,7 +66,8 @@ function makeCore(db, env) {
   var orderNo = function (v) { var t = S(v, 40).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^GC/, ''); return 'GC-' + t; };
   var find = function (d) {
     var ph = cleanPhone(d.phone), id = orderNo(d.no);
-    env.limit('track' + id, 12, 10);
+    // Both limits matter: many numbers for one phone, and many phones for one number.
+    env.limit('track' + id, 12, 10); env.limit('phone' + ph, 15, 10);
     var o = db.get('orders', id);
     if (!o || o.phone !== ph) throw Bad('We could not find an order with this number and mobile number. Please check both.', 'no', 'none');
     return o;
@@ -189,18 +191,19 @@ function makeCore(db, env) {
         reviews: db.list('reviews').filter(function (r) { return r.status === 'shown'; }).map(function (r) { return { product: r.product, name: r.name, stars: r.stars, text: r.text, at: r.at }; })
       };
     },
-    coupon: function (d) { return useCoupon(d.code, linesOf(d.items)); },
+    coupon: function (d) { env.limit('coupon', 60, 10); return useCoupon(d.code, linesOf(d.items)); },
     order: function (d) {
-      env.limit('order', 30, 5);
       var key = S(d.key, 60);
-      if (key) { var old = db.list('orders').filter(function (o) { return o.key === key; })[0]; if (old) return open(old); }
       var name = S(d.name, 80); if (name.length < 3) throw Bad('Please enter your full name.', 'name');
       var ph = cleanPhone(d.phone), way = d.way === 'pickup' ? 'pickup' : 'deliver', city = S(d.city, 60), address = S(d.address, 300);
+      // The same order sent twice gives the first one back, but only to the phone that made it.
+      if (key.length >= 8) { var old = db.list('orders').filter(function (o) { return o.key === key && o.phone === ph; })[0]; if (old) return open(old); }
       if (way === 'deliver' && city.length < 3) throw Bad('Please enter your city.', 'city');
       if (way === 'deliver' && address.length < 10) throw Bad('Please enter the full address: house, street and area.', 'address');
       if (!paysOn().some(function (p) { return p.id === d.pay; }) || (way === 'pickup' && d.pay === 'cod') || (way === 'deliver' && d.pay === 'shop')) throw Bad('Please choose how you will pay.', 'pay');
       var items = linesOf(d.items), want = {}; items.forEach(function (i) { want[i.id] = (want[i.id] || 0) + i.qty; });
       Object.keys(want).forEach(function (id) { var p = db.get('products', id); if (p.stock != null && p.stock < want[id]) throw Bad(p.stock < 1 ? p.name + ' is sold out at the moment.' : 'Only ' + p.stock + ' left of ' + p.name + '. Please lower the quantity.'); });
+      env.limit('buyer' + ph, 8, 30); env.limit('order', 60, 5); // counted here, so that broken requests cannot use up the places of real customers
       var c = useCoupon(d.coupon, items), s = settings(), anyOpen = items.some(function (i) { return i.price == null; }), sub = items.reduce(function (a, i) { return a + (i.price || 0) * i.qty; }, 0);
       var fee = way === 'pickup' ? 0 : !anyOpen && s.freeOver != null && sub - c.disc >= s.freeOver ? 0 : s.deliveryFee == null ? null : s.deliveryFee, at = env.now();
       var o = put({ id: env.orderId(db), key: key, name: name, phone: ph, way: way, city: way === 'pickup' ? '' : city, address: way === 'pickup' ? '' : address, loc: way === 'pickup' ? null : cleanLoc(d.loc), note: S(d.note, 500), pay: d.pay, items: items, coupon: c.code, disc: c.disc, extra: 0, fee: fee, status: 'new', at: at, log: [['new', at]], payments: [], receipts: [], courier: null });
@@ -239,7 +242,7 @@ function makeCore(db, env) {
   var KEY = { products: 'products', categories: 'products', coupons: 'codes', reviews: 'talk', messages: 'talk', slides: 'front', ends: 'front', faults: 'front', faqs: 'front', rails: 'front' };
   var allowed = function (me, d) {
     if (me.owner || /^(all|password|logout)$/.test(d.op)) return true;
-    if (d.op === 'save' || d.op === 'del') return d.kind === 'settings' ? may(me, 'settings') || (d.op === 'save' && may(me, 'front')) : !!KEY[d.kind] && may(me, KEY[d.kind]);
+    if (d.op === 'save' || d.op === 'del') return d.kind === 'settings' ? may(me, 'settings') || (d.op === 'save' && may(me, 'front')) : has(KEY, d.kind) && may(me, KEY[d.kind]);
     if (/^(status|amounts|pay|unpay)$/.test(d.op)) return may(me, 'orders');
     return d.op === 'upload' && (may(me, 'products') || may(me, 'front') || may(me, 'settings'));
   };
@@ -259,10 +262,10 @@ function makeCore(db, env) {
     },
     deluser: function (d) { return env.delUser(S(d.id, 30)); },
     save: function (d, me) {
-      if (!clean[d.kind]) throw Bad('This cannot be saved.');
+      if (!has(clean, d.kind)) throw Bad('This cannot be saved.');
       if (d.kind === 'settings' && !may(me, 'settings')) { var only = {}; ['sections', 'checks', 'ledWatts', 'ledSpare'].forEach(function (k) { if (d.data && k in d.data) only[k] = d.data[k]; }); d.data = only; }
       var id = d.kind === 'settings' ? 'main' : S(d.id, 80);
-      if (!/^[\w-]{1,80}$/.test(id)) throw Bad('Please use letters and numbers in the name.', 'name');
+      if (!/^[\w-]{1,80}$/.test(id) || /^__/.test(id)) throw Bad('Please use letters and numbers in the name.', 'name');
       if (d.fresh && db.get(d.kind, id)) throw Bad(d.kind === 'coupons' ? 'This code already exists.' : 'Something with this name already exists. Please choose another name.', d.kind === 'coupons' ? 'code' : 'name');
       var x = clean[d.kind](d.data || {}, id), now = d.kind === 'products' && db.get('products', id);
       // An order may have come in while the form was open: keep the difference, not the old number.
@@ -304,9 +307,9 @@ function makeCore(db, env) {
     logout: function (d) { return env.logout(d); }
   };
   return function (d) {
-    var has = function (o) { return Object.prototype.hasOwnProperty.call(o, d.op); };
-    if (has(pub)) return pub[d.op](d);
-    if (has(own)) { var me = env.auth(d.token); if (!me) throw Bad('Please sign in again.', null, 'signin'); if (!allowed(me, d)) throw Bad('Your user does not have access to this. Please ask the owner.'); return bare(own[d.op](d, me), me); }
+    if (!d || typeof d !== 'object' || typeof d.op !== 'string') throw Bad('This request is not known.');
+    if (has(pub, d.op)) return pub[d.op](d);
+    if (has(own, d.op)) { var me = env.auth(d.token); if (!me) throw Bad('Please sign in again.', null, 'signin'); if (!allowed(me, d)) throw Bad('Your user does not have access to this. Please ask the owner.'); return bare(own[d.op](d, me), me); }
     throw Bad('This request is not known.');
   };
 }
@@ -346,16 +349,19 @@ function sheetDb() {
 function sha(t) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8)); }
 function hashPw(pw, salt) { var x = salt + pw; for (var i = 0; i < 1500; i++) x = sha(salt + x); return x; }
 // A session belongs to the owner ('') or to one user. Users live in this script's properties, passwords only as a hash.
-function newToken(uid) { var t = Utilities.getUuid() + Utilities.getUuid(); props().setProperty('t_' + sha(t), (Date.now() + 30 * 864e5) + '|' + (uid || '')); return { token: t }; }
+function newToken(uid) {
+  var all = props().getProperties(); Object.keys(all).forEach(function (k) { if (k.indexOf('t_') === 0 && !(Number(String(all[k]).split('|')[0]) > Date.now())) props().deleteProperty(k); });
+  var t = Utilities.getUuid() + Utilities.getUuid(); props().setProperty('t_' + sha(t), (Date.now() + 7 * 864e5) + '|' + (uid || '')); return { token: t }; }
 function getUser(id) { var t = /^[a-z0-9][a-z0-9._-]{2,29}$/.test(id) && props().getProperty('u_' + id); return t ? JSON.parse(t) : null; }
 function openUser(u) { return { id: u.id, name: u.name, can: u.can, on: u.on, at: u.at, seen: u.seen || null }; }
 function goodPw(pw) { pw = String(pw || ''); if (pw.length < 8 || pw.length > 200) throw Bad('Please use at least 8 characters.', 'password'); return pw; }
 function dropTokens(uid) { var all = props().getProperties(); Object.keys(all).forEach(function (k) { if (k.indexOf('t_') === 0 && (String(all[k]).split('|')[1] || '') === (uid || '')) props().deleteProperty(k); }); }
 function setPw(pw) { pw = goodPw(pw); var salt = Utilities.getUuid(); props().setProperties({ salt: salt, hash: hashPw(pw, salt) }); dropTokens(); }
-function limit(name, max, minutes) { var c = CacheService.getScriptCache(), k = 'l_' + name, n = Number(c.get(k) || 0) + 1; if (n > max) throw Bad('Too many tries. Please wait ' + minutes + ' minutes and try again.'); c.put(k, String(n), minutes * 60); }
+function limit(name, max, minutes) { var c = CacheService.getScriptCache(), k = 'l_' + name, n = Number(c.get(k) || 0) + 1; if (n > max) throw Bad('Too many tries. Please wait ' + minutes + ' minutes, or message us on WhatsApp.'); c.put(k, String(n), minutes * 60); }
 var ENV = {
   now: function () { return Date.now(); }, limit: limit,
-  orderId: function () { var n = Number(props().getProperty('n') || 1000) + 1; props().setProperty('n', String(n)); return 'GC-' + n; },
+  // Not 1001, 1002: a number that can be guessed would let a stranger look for other people's orders.
+  orderId: function (db) { var c = '23456789ABCDEFGHJKMNPQRSTUVWXYZ', id; do { id = 'GC-'; while (id.length < 10) id += c[parseInt(Utilities.getUuid().slice(0, 7), 16) % c.length]; } while (db.get('orders', id)); return id; },
   auth: function (t) {
     var e = t && props().getProperty('t_' + sha(String(t))); if (!e) return null; e = String(e).split('|'); if (!(Number(e[0]) > Date.now())) return null;
     if (!e[1]) return { owner: true }; var u = getUser(e[1]); return u && u.on ? { id: u.id, name: u.name, can: u.can } : null;
@@ -416,7 +422,8 @@ function doGet() { return answer({ ok: { shop: 'Geo Corner' } }); }
 function doPost(e) {
   var d, lock = LockService.getScriptLock(), held = false;
   try {
-    d = JSON.parse(e.postData.contents);
+    if (String(e.postData.contents).length > 5e6) throw Bad('This is too large.');
+    try { d = JSON.parse(e.postData.contents); } catch (x) { d = null; } if (!d || typeof d !== 'object') throw Bad('This request is not known.');
     if (['shop', 'state', 'track', 'coupon', 'all'].indexOf(d.op) < 0) { held = lock.tryLock(25000); if (!held) throw Bad('The shop is busy. Please try again in a moment.'); }
     var r = makeCore(sheetDb(), ENV)(d); if (held) SpreadsheetApp.flush(); return answer({ ok: r === undefined ? {} : r });
   } catch (x) {

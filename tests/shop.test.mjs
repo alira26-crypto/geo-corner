@@ -16,6 +16,7 @@ function google() {
   return { ctx, props, cache, mail, files, sheets, call, ok };
 }
 function ready() { const g = google(); g.ctx.start(); const { token } = g.ok('setup', { code: g.props.code, password: 'long enough', seed: SEED }); g.a = (op, d) => g.ok(op, { ...d, token }); g.token = token; return g; }
+const calm = g => { for (const k in g.cache) delete g.cache[k]; return g; }; // forget the counted tries
 const who = { name: 'Bilal Khan', phone: '+92 300 1112223', city: 'Lahore', address: 'House 4, Street 9, Johar Town', way: 'deliver', pay: 'cod' }, item = [{ id: 'laptop-19v-3-42a', qty: 2 }];
 const price = (g, id, x) => { const p = g.a('all').products.find(p => p.id === id); return g.a('save', { kind: 'products', id, data: { ...p, ...x, stockWas: p.stock } }); };
 
@@ -30,18 +31,18 @@ test('every owner action needs a session', () => { const g = ready(); for (const
 test('login stops after many wrong tries', () => { const g = ready(); for (let i = 0; i < 10; i++) g.call('login', { password: 'no' + i }); assert.match(g.call('login', { password: 'long enough' }).error, /Too many/); });
 test('changing the password signs other devices out', () => { const g = ready(); assert.ok(g.call('password', { token: g.token, old: 'no', password: 'brand new one' }).error); const t = g.a('password', { old: 'long enough', password: 'brand new one' }).token; assert.equal(g.call('all', { token: g.token }).code, 'signin'); assert.ok(g.ok('all', { token: t })); });
 test('order without prices, then priced, paid, sent, tracked', () => {
-  const g = ready(), o = g.ok('order', { ...who, items: item, key: 'k1' });
-  assert.equal(o.id, 'GC-1001'); assert.equal(o.phone, '03001112223'); assert.equal(o.open, true); assert.equal(o.fee, null);
-  assert.equal(g.ok('order', { ...who, items: item, key: 'k1' }).id, 'GC-1001'); assert.equal(g.a('all').orders.length, 1); assert.equal(g.mail.length, 1); assert.match(g.mail[0][0] + g.mail[0][1], /GC-1001/);
+  const g = ready(), o = g.ok('order', { ...who, items: item, key: 'key-one-1' });
+  assert.match(o.id, /^GC-/); assert.equal(o.phone, '03001112223'); assert.equal(o.open, true); assert.equal(o.fee, null);
+  assert.equal(g.ok('order', { ...who, items: item, key: 'key-one-1' }).id, o.id); assert.equal(g.a('all').orders.length, 1); assert.equal(g.mail.length, 1); assert.match(g.mail[0][0] + g.mail[0][1], new RegExp(o.id));
   assert.match(g.call('pay', { token: g.token, id: o.id, amount: 10, way: 'cod' }).error, /missing prices/);
   let x = g.a('amounts', { id: o.id, prices: ['2500'], fee: '250', extra: '100' }); assert.equal(x.total, 5150);
   assert.ok(g.call('pay', { token: g.token, id: o.id, amount: 6000, way: 'cod' }).error); x = g.a('pay', { id: o.id, amount: 5150, way: 'cod' }); assert.equal(x.due, 0);
   g.a('status', { id: o.id, status: 'shipped', courier: { name: 'TCS', no: '779', url: 'javascript:alert(1)' } });
-  const t = g.ok('track', { no: 'gc 1001', phone: '0300-1112223' }); assert.equal(t.status, 'shipped'); assert.equal(t.courier.no, '779'); assert.equal(t.courier.url, ''); assert.ok(!('key' in t) && !('payments' in t)); assert.ok(!JSON.stringify(t).includes('cost'));
-  assert.equal(g.call('track', { no: '1001', phone: '03009999999' }).code, 'none');
+  const t = g.ok('track', { no: o.id.toLowerCase().replace('-', ' '), phone: '0300-1112223' }); assert.equal(t.status, 'shipped'); assert.equal(t.courier.no, '779'); assert.equal(t.courier.url, ''); assert.ok(!('key' in t) && !('payments' in t)); assert.ok(!JSON.stringify(t).includes('cost'));
+  assert.equal(g.call('track', { no: o.id.toLowerCase().replace('-', ' '), phone: '03009999999' }).code, 'none');
   assert.equal(g.a('unpay', { id: o.id, n: 0 }).due, 5150);
 });
-test('track stops guessing', () => { const g = ready(); g.ok('order', { ...who, items: item }); let r; for (let i = 0; i < 13; i++) r = g.call('track', { no: '1001', phone: '0300123456' + i % 10 }); assert.match(r.error, /Too many/); });
+test('track stops guessing', () => { const g = ready(); const o = g.ok('order', { ...who, items: item }); let r; for (let i = 0; i < 13; i++) r = g.call('track', { no: o.id.toLowerCase().replace('-', ' '), phone: '0300123456' + i % 10 }); assert.match(r.error, /Too many/); });
 test('the price comes from the shop, never from the customer', () => { const g = ready(); price(g, item[0].id, { price: 3000, disc: 10 }); const o = g.ok('order', { ...who, items: [{ ...item[0], price: 1 }], fee: 0, disc: 999 }); assert.equal(o.sub, 5400); assert.equal(o.saved, 600); assert.equal(o.disc, 0); });
 test('delivery charge, free delivery and collecting', () => {
   const g = ready(); price(g, item[0].id, { price: 1000 }); g.a('save', { kind: 'settings', data: { deliveryFee: 300, freeOver: 3000 } });
@@ -107,7 +108,7 @@ test('sections made by the owner', () => {
   assert.match(g.call('del', { token: t, kind: 'categories', id: 'empty' }).error, /section on the front page/); g.a('del', { kind: 'rails', id: 'x2' }); g.a('del', { kind: 'categories', id: 'empty' });
 });
 test('delivery location', () => {
-  const g = ready(), o = (loc, x = {}) => g.ok('order', { ...who, ...x, items: item, key: Math.random() + 'k', loc });
+  const g = ready(), o = (loc, x = {}) => calm(g).ok('order', { ...who, ...x, items: item, key: Math.random() + 'k', loc });
   assert.deepEqual({ ...o({ lat: '31.46971234', lng: 74.2728, how: 'gps' }).loc }, { lat: 31.469712, lng: 74.2728, how: 'gps' });
   for (const l of [undefined, null, {}, { lat: 'x', lng: 1 }, { lat: 91, lng: 1 }, { lat: 0, lng: 0 }, 'x']) assert.equal(o(l).loc, null);
   assert.equal(o({ lat: 31, lng: 74, how: '<b>' }).loc.how, 'rough'); assert.equal(o({ lat: 31, lng: 74, how: 'pin' }, { way: 'pickup', pay: 'shop' }).loc, null);
@@ -116,7 +117,7 @@ test('retail and bulk prices', () => {
   const g = ready(), id = 'laptop-19v-3-42a', bad = x => { const p = g.a('all').products.find(p => p.id === id); return g.call('save', { token: g.token, kind: 'products', id, data: { ...p, ...x } }).field; };
   assert.equal(bad({ price: 600, bulk: [{ min: 100, price: 600 }] }), 'bp-0'); assert.equal(bad({ bulk: [{ min: 100 }] }), 'bp-0'); assert.equal(bad({ bulk: [{ price: 5 }] }), 'bm-0'); assert.equal(bad({ bulk: [{ min: 1, price: 5 }] }), 'bm-0'); assert.equal(bad({ bulk: [{ min: 100, price: 400 }, { min: 200, price: 450 }] }), 'bp-1'); assert.equal(bad({ bulk: [{ min: 100, price: 400 }, { min: 100, price: 300 }] }), 'bm-1');
   price(g, id, { price: 600, bulk: [{ min: '200', price: '450' }, { min: 100, price: 500 }, {}] }); assert.deepEqual(g.a('all').products.find(p => p.id === id).bulk, [{ min: 100, price: 500 }, { min: 200, price: 450 }]);
-  const o = qty => g.ok('order', { ...who, items: [{ id, qty, price: 1 }], key: 'q' + qty }); assert.equal(o(1).sub, 600); assert.equal(o(99).sub, 59400); assert.equal(o(100).sub, 50000); assert.equal(o(100).items[0].bulk, true); assert.equal(o(250).sub, 112500); assert.equal(o(1000).sub, 450000);
+  const o = qty => calm(g).ok('order', { ...who, items: [{ id, qty, price: 1 }], key: 'q' + qty }); assert.equal(o(1).sub, 600); assert.equal(o(99).sub, 59400); assert.equal(o(100).sub, 50000); assert.equal(o(100).items[0].bulk, true); assert.equal(o(250).sub, 112500); assert.equal(o(1000).sub, 450000);
   assert.ok(g.call('order', { ...who, items: [{ id, qty: 20001 }], key: 'zz' }).error);
   price(g, id, { disc: 20 }); assert.equal(o(101).items[0].price, 480); price(g, id, { price: null, disc: 0 }); const x = o(5); assert.equal(x.open, true); assert.equal(o(102).total, 51000);
   assert.match(g.mail.at(-1)[2], /Rs 500 each \(bulk\)/);
@@ -131,4 +132,17 @@ test('users have only the access the owner gives', () => {
   g.a('saveuser', { id: 'bilal', name: 'Bilal', can: ['front', 'products'] }); assert.equal(as('all').ok.orders.length, 0); assert.match(as('status', { id: no, status: 'packed' }).error, /access/); assert.ok(as('save', { kind: 'settings', data: { ledSpare: 33, phone: '03000000000' } }).ok); const s = g.ok('shop').settings; assert.equal(s.ledSpare, 33); assert.equal(s.phone, SEED.settings.phone);
   const t2 = as('password', { old: 'bilal pass 1', password: 'bilal pass 2' }).ok.token; assert.equal(as('all').code, 'signin'); t = t2; assert.ok(as('all').ok); assert.ok(g.a('all').me.owner, 'owner stays signed in');
   g.a('saveuser', { id: 'bilal', name: 'Bilal', can: ['orders'], on: false }); assert.equal(as('all').code, 'signin'); assert.match(g.call('login', { user: 'bilal', password: 'bilal pass 2' }).error, /switched off/); g.a('deluser', { id: 'bilal' }); assert.equal(g.a('users').length, 0); assert.ok(g.ok('login', { user: 'admin', password: 'long enough' }).token);
+});
+test('attacks: other people\'s orders stay closed', () => {
+  const g = ready(), a = g.ok('order', { ...who, items: item, key: 'same-key-1234' }); assert.match(a.id, /^GC-[2-9A-HJKMNP-Z]{7}$/); assert.equal(g.ok('order', { ...who, items: item, key: 'same-key-1234' }).id, a.id);
+  assert.notEqual(g.ok('order', { ...who, phone: '03009998887', items: item, key: 'same-key-1234' }).id, a.id); assert.ok(g.call('order', { key: 'same-key-1234' }).error);
+  let n = 0; while (n < 100 && !/Too many/.test(g.call('track', { no: 'GC-' + (1000 + n), phone: who.phone }).error)) n++; assert.ok(n <= 15, 'numbers for one phone: ' + n);
+  calm(g); n = 0; while (n < 100 && !/Too many/.test(g.call('track', { no: a.id, phone: '0300' + (1000000 + n) }).error)) n++; assert.ok(n <= 12, 'phones for one number: ' + n);
+});
+test('attacks: guessing codes, broken requests, odd names', () => {
+  const g = ready(); let n = 0; while (n < 200 && !/Too many/.test(g.call('coupon', { code: 'EID' + n, items: item }).error)) n++; assert.ok(n <= 60);
+  for (let i = 0; i < 80; i++) g.call('order', {}); assert.ok(g.ok('order', { ...who, items: item, key: 'real' }).id, 'broken requests do not block a customer');
+  for (const b of ['null', '[]', '1', '"x"', '{bad', '{"op":"__proto__"}', '{"op":["all"]}', '{"op":"constructor"}', '"' + 'x'.repeat(5e6) + '"']) assert.ok(JSON.parse(g.ctx.doPost({ postData: { contents: b } })).error, b.slice(0, 20));
+  for (const [kind, id] of [['products', '__proto__'], ['constructor', 'x'], ['__proto__', 'x'], ['products', '../x'], ['orders', 'x']]) assert.ok(g.call('save', { token: g.token, kind, id, data: { name: 'x', cat: 'laptop' } }).error, kind + ' ' + id);
+  for (const url of ['javascript:alert(1)', 'http://x.y', 'https://a"onerror=1']) assert.equal(g.a('save', { kind: 'settings', data: { ig: url } }).ig, '');
 });

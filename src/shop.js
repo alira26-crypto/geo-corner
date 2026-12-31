@@ -251,7 +251,7 @@ const F = {
   match(d) { const v = +d.v; if (!v) return $('#m-v').focus(); f = { ...F0, v: String(v), a: +d.a ? String(+d.a) : '' }; go('c-' + d.cat); },
   async order(d) {
     const b = $('#place'), was = b.innerHTML; b.disabled = true; b.textContent = LIVE ? 'Placing your order' : 'Opening WhatsApp';
-    const key = box.get('key') || Math.random().toString(36).slice(2) + Date.now().toString(36); box.set('key', key);
+    const key = box.get('key') || [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''); box.set('key', key);
     try {
       const o = cur.order = await api('order', { ...d, loc: ME.draft.loc, coupon: ME.coupon?.code, items: ME.cart, key });
       if (!LIVE) { const a = document.createElement('a'); a.href = wa(orderText(o)); a.target = '_blank'; a.rel = 'noopener'; a.click(); }
@@ -270,6 +270,7 @@ document.addEventListener('click', e => {
   if (b) { const fn = A[b.dataset.a] || window.Admin?.act[b.dataset.a]; if (fn) { e.preventDefault(); Promise.resolve().then(() => fn(b)).catch(oops); } return; }
   const a = e.target.closest('a[href]'); if (!a || a.target || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
   const x = new URL(a.href); if (x.origin !== location.origin || !x.pathname.startsWith(BASE) || /\.\w+$/.test(x.pathname)) return;
+  if (route() === 'admin' || x.pathname === u('admin')) return; // a fresh page, so that no statistics script is ever open beside the admin
   e.preventDefault(); f = { ...F0 }; spots[last] = scrollY; moved = true; history.pushState(null, '', x.pathname + x.search); draw();
 });
 document.addEventListener('submit', e => { e.preventDefault(); const fm = e.target; if (!check(fm)) return; const fn = F[fm.dataset.f] || window.Admin?.forms[fm.dataset.f]; if (fn) Promise.resolve().then(() => fn(Object.fromEntries(new FormData(fm)), fm)).catch(oops); });

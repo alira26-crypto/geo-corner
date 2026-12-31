@@ -35,6 +35,11 @@ A product has a retail price and up to four bulk prices (`bulk: [{min, price}]`)
 
 The owner signs in as `admin`. In admin, Users, the owner adds people and ticks what each may use. Access is checked in the Sheet's code (`allowed` in `src/core.js`); users and password hashes are in the script's properties, not in the Sheet or in this repository.
 
+## Security
+- Every page carries a Content Security Policy (`csp` in `build.mjs`): only the site's own files run, and data can go only to the Sheet and the optional statistics. A new outside service must be added there.
+- Order numbers are random, tracking needs the number and the phone, and tries are limited by both.
+- `npm test` includes attack tests. Text from people always goes through `h()` before it becomes HTML.
+
 ## Tests
 `node --test tests/*.mjs`
 

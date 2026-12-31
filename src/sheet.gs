@@ -32,16 +32,19 @@ function sheetDb() {
 function sha(t) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8)); }
 function hashPw(pw, salt) { var x = salt + pw; for (var i = 0; i < 1500; i++) x = sha(salt + x); return x; }
 // A session belongs to the owner ('') or to one user. Users live in this script's properties, passwords only as a hash.
-function newToken(uid) { var t = Utilities.getUuid() + Utilities.getUuid(); props().setProperty('t_' + sha(t), (Date.now() + 30 * 864e5) + '|' + (uid || '')); return { token: t }; }
+function newToken(uid) {
+  var all = props().getProperties(); Object.keys(all).forEach(function (k) { if (k.indexOf('t_') === 0 && !(Number(String(all[k]).split('|')[0]) > Date.now())) props().deleteProperty(k); });
+  var t = Utilities.getUuid() + Utilities.getUuid(); props().setProperty('t_' + sha(t), (Date.now() + 7 * 864e5) + '|' + (uid || '')); return { token: t }; }
 function getUser(id) { var t = /^[a-z0-9][a-z0-9._-]{2,29}$/.test(id) && props().getProperty('u_' + id); return t ? JSON.parse(t) : null; }
 function openUser(u) { return { id: u.id, name: u.name, can: u.can, on: u.on, at: u.at, seen: u.seen || null }; }
 function goodPw(pw) { pw = String(pw || ''); if (pw.length < 8 || pw.length > 200) throw Bad('Please use at least 8 characters.', 'password'); return pw; }
 function dropTokens(uid) { var all = props().getProperties(); Object.keys(all).forEach(function (k) { if (k.indexOf('t_') === 0 && (String(all[k]).split('|')[1] || '') === (uid || '')) props().deleteProperty(k); }); }
 function setPw(pw) { pw = goodPw(pw); var salt = Utilities.getUuid(); props().setProperties({ salt: salt, hash: hashPw(pw, salt) }); dropTokens(); }
-function limit(name, max, minutes) { var c = CacheService.getScriptCache(), k = 'l_' + name, n = Number(c.get(k) || 0) + 1; if (n > max) throw Bad('Too many tries. Please wait ' + minutes + ' minutes and try again.'); c.put(k, String(n), minutes * 60); }
+function limit(name, max, minutes) { var c = CacheService.getScriptCache(), k = 'l_' + name, n = Number(c.get(k) || 0) + 1; if (n > max) throw Bad('Too many tries. Please wait ' + minutes + ' minutes, or message us on WhatsApp.'); c.put(k, String(n), minutes * 60); }
 var ENV = {
   now: function () { return Date.now(); }, limit: limit,
-  orderId: function () { var n = Number(props().getProperty('n') || 1000) + 1; props().setProperty('n', String(n)); return 'GC-' + n; },
+  // Not 1001, 1002: a number that can be guessed would let a stranger look for other people's orders.
+  orderId: function (db) { var c = '23456789ABCDEFGHJKMNPQRSTUVWXYZ', id; do { id = 'GC-'; while (id.length < 10) id += c[parseInt(Utilities.getUuid().slice(0, 7), 16) % c.length]; } while (db.get('orders', id)); return id; },
   auth: function (t) {
     var e = t && props().getProperty('t_' + sha(String(t))); if (!e) return null; e = String(e).split('|'); if (!(Number(e[0]) > Date.now())) return null;
     if (!e[1]) return { owner: true }; var u = getUser(e[1]); return u && u.on ? { id: u.id, name: u.name, can: u.can } : null;
@@ -102,7 +105,8 @@ function doGet() { return answer({ ok: { shop: 'Geo Corner' } }); }
 function doPost(e) {
   var d, lock = LockService.getScriptLock(), held = false;
   try {
-    d = JSON.parse(e.postData.contents);
+    if (String(e.postData.contents).length > 5e6) throw Bad('This is too large.');
+    try { d = JSON.parse(e.postData.contents); } catch (x) { d = null; } if (!d || typeof d !== 'object') throw Bad('This request is not known.');
     if (['shop', 'state', 'track', 'coupon', 'all'].indexOf(d.op) < 0) { held = lock.tryLock(25000); if (!held) throw Bad('The shop is busy. Please try again in a moment.'); }
     var r = makeCore(sheetDb(), ENV)(d); if (held) SpreadsheetApp.flush(); return answer({ ok: r === undefined ? {} : r });
   } catch (x) {
